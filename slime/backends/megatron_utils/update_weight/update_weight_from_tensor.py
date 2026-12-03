@@ -256,6 +256,8 @@ class UpdateWeightFromTensor:
     def _update_expert_weights(
         self,
         megatron_local_weights: Mapping[str, torch.Tensor],
+        *,
+        defer_cache_trim: bool = False,
     ) -> None:
         dist.barrier(group=get_gloo_group())
         # Initialize WORLD on all ranks before subset batched P2P.
@@ -279,12 +281,14 @@ class UpdateWeightFromTensor:
                 accelerator.synchronize()
                 del refs, long_lived_tensors, hf_named_tensors
                 accelerator.ipc_collect()
-                accelerator.empty_cache()
+                if not defer_cache_trim:
+                    accelerator.empty_cache()
         del staging_buffers
-        accelerator.empty_cache()
+        if not defer_cache_trim:
+            accelerator.empty_cache()
 
     @torch.no_grad()
-    def update_weights(self) -> None:
+    def update_weights(self, *, defer_cache_trim: bool = False) -> None:
         """
         version++, pause generation, optionally flush caches, process buckets.
         """
@@ -326,17 +330,19 @@ class UpdateWeightFromTensor:
             # have already closed their IPC handles.
             del refs, long_lived_tensors, hf_named_tensors
             accelerator.ipc_collect()
-            accelerator.empty_cache()
+            if not defer_cache_trim:
+                accelerator.empty_cache()
 
         if self._expert_transfer_plan:
-            self._update_expert_weights(megatron_local_weights)
+            self._update_expert_weights(megatron_local_weights, defer_cache_trim=defer_cache_trim)
 
         del megatron_local_weights
         dist.barrier(group=get_gloo_group())
         # After the barrier all engines have returned, so every rank's last-chunk
         # IPC handles are now released by the consumers.  Clean them up.
         accelerator.ipc_collect()
-        accelerator.empty_cache()
+        if not defer_cache_trim:
+            accelerator.empty_cache()
 
         # int4/fp4 post_process
         if self.rank == 0:

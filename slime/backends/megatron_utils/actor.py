@@ -673,10 +673,28 @@ class MegatronTrainRayActor(TrainRayActor):
                 # Clear connection markers only after every rank is connected.
                 ray.get(self.rollout_manager.clear_updatable_num_new_engines.remote())
 
+        defer_tensor_cache_trim = False
+        if (
+            self.args.offload_train
+            and self.args.colocate
+            and self.args.update_weight_transport != "disk"
+            and accelerator.device_type() == "npu"
+        ):
+            from .update_weight.update_weight_from_tensor import UpdateWeightFromTensor
+
+            defer_tensor_cache_trim = isinstance(self.weight_updater, UpdateWeightFromTensor)
+
         with torch_memory_saver.disable() if self.args.offload_train else nullcontext():
             print_memory("before update_weights")
-            self.weight_updater.update_weights()
+            if defer_tensor_cache_trim:
+                self.weight_updater.update_weights(defer_cache_trim=True)
+            else:
+                self.weight_updater.update_weights()
             print_memory("after update_weights")
+
+        if defer_tensor_cache_trim:
+            # TMS has synchronized and released the temporary NPU pool.
+            accelerator.empty_cache()
 
         if reconnect_rollout_engines:
             self.sleep()

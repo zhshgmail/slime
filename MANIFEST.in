@@ -1,0 +1,3 @@
+graft slime
+graft slime_plugins
+global-exclude *.py[cod]

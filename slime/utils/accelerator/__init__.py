@@ -342,6 +342,15 @@ def get_accelerator() -> Accelerator:
         )
 
 
+def ray_resource_name() -> str:
+    """Use the selected or requested backend even on a device-free Ray controller."""
+    name = _ACCELERATOR.name if _ACCELERATOR is not None else _requested_name()
+    if name is None:
+        backend = initialize_accelerator()
+        name = backend.name if backend is not None else None
+    return "NPU" if name == "npu" else "GPU"
+
+
 def initialize_accelerator() -> Accelerator | None:
     """Finalize runtime selection when a backend is requested or available.
 

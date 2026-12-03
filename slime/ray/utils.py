@@ -41,6 +41,18 @@ RAY_DEFAULT_ENV_VARS = {
 }
 
 
+def accelerator_actor_options(amount: float) -> dict:
+    if accelerator.ray_resource_name() == "NPU":
+        return {"resources": {"NPU": amount}}
+    return {"num_gpus": amount}
+
+
+def assigned_accelerator_id():
+    if accelerator.ray_resource_name() == "NPU":
+        return ray.get_runtime_context().get_accelerator_ids()["NPU"][0]
+    return ray.get_gpu_ids()[0]
+
+
 def add_default_ray_env_vars(env_vars: dict[str, str] | None = None) -> dict[str, str]:
     return RAY_DEFAULT_ENV_VARS | (env_vars or {})
 

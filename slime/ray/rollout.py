@@ -1,5 +1,6 @@
 import itertools
 import logging
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -8,7 +9,7 @@ from typing import Any
 import ray
 
 from slime.data.batch_builder import BatchBuilder
-from slime.data.transport import DiskPayloadRef, accept_raw_rollout, check_rollout_storage, load_rollout_samples
+from slime.data.transport import DiskPayloadRef, accept_raw_rollout, check_rollout_storage, load_rollout_samples, use_straw
 from slime.observability import logging_utils
 from slime.observability.logging_utils import configure_logger, init_tracking
 from slime.observability.rollout_data_utils import (
@@ -179,7 +180,6 @@ class RolloutManager:
 
     def attach_training(self, args, deployment):
         """Bind a driver to the same serving owner, including after manager death."""
-        from slime.data.queue_data_source import QueueDataSource
         from slime.ray.training_recovery import TrainingResume
 
         was_paused = self.pause_rollout_admission()
@@ -191,7 +191,7 @@ class RolloutManager:
         self.servers = deployment.servers
         if self.recovery is not None:
             self.recovery.reconcile_checkpoint()
-            if isinstance(self.data_source, QueueDataSource):
+            if self._uses_queue_data_source():
                 # A queue commit can succeed while its RPC fails. Reconcile on
                 # live-manager retries too, before training can consume and GC
                 # a conversion missing from the checkpoint replay window.
@@ -241,11 +241,17 @@ class RolloutManager:
             self._recovery_admission_was_paused = was_paused
         logger.warning("Training stopped; preserving serving and available replay batches for manual restart")
 
-    def _source_state(self):
-        """Snapshot the cursor, leaving live queue tasks with their controller."""
+    def _uses_queue_data_source(self):
+        # Reattachment can replace args while retaining the original source instance.
+        if not use_straw(self.args) and sys.modules.get("slime.data.queue_data_source") is None:
+            return False
         from slime.data.queue_data_source import QueueDataSource
 
-        if isinstance(self.data_source, QueueDataSource):
+        return isinstance(self.data_source, QueueDataSource)
+
+    def _source_state(self):
+        """Snapshot the cursor, leaving live queue tasks with their controller."""
+        if self._uses_queue_data_source():
             return self.data_source.manager_state()
         if state_dict := getattr(self.data_source, "state_dict", None):
             return state_dict()

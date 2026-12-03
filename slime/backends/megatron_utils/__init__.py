@@ -4,7 +4,10 @@ import torch
 
 from slime.utils import accelerator
 
-accelerator.initialize_accelerator()
+_selected_accelerator = accelerator.initialize_accelerator()
+if _selected_accelerator is not None and _selected_accelerator.name == "npu":
+    # Megatron imports CUDA RNG helpers by name. Install the vendor adaptor first.
+    import megatron_adaptor  # noqa: F401
 
 try:
     import deep_ep
