@@ -1,5 +1,7 @@
 import dataclasses
 
+import torch
+
 
 from slime.utils import megatron_bridge_utils
 from slime.utils.misc import chunk_named_params_by_size
@@ -81,6 +83,13 @@ class HfWeightIteratorBridge(HfWeightIteratorBase):
 
 
 def _process_conversion_tasks(vanilla_conversion_tasks, new_weight_dict):
+    # Snapshots may be on the host while conversion runs on the actor's device.
+    accelerator = getattr(torch, "accelerator", None)
+    if accelerator is not None:
+        device = accelerator.current_accelerator() if accelerator.is_available() else None
+    else:
+        device = torch.device("cuda") if torch.cuda.is_available() else None
+
     def _handle_one(task):
         if task is None:
             return None
@@ -93,7 +102,10 @@ def _process_conversion_tasks(vanilla_conversion_tasks, new_weight_dict):
         ), f"{weight_dict_key=} not in new_weight_dict ({task.vp_stage=}, {task.param_name=}, {list(new_weight_dict)=})"
 
         new_param_weight = new_weight_dict[weight_dict_key]
-        new_param_weight = new_param_weight.cuda()
+        target = task.param_weight.device
+        if target.type == "cpu" and device is not None:
+            target = device
+        new_param_weight = new_param_weight.to(target)
         return dataclasses.replace(task, param_weight=new_param_weight)
 
     return _MapWithLen(_handle_one, vanilla_conversion_tasks)
