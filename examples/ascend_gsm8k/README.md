@@ -1,6 +1,6 @@
 # GSM8K training and checkpoint resume on one Ascend 950DT
 
-Run both commands in a dedicated single-device environment. Install this Slime fork and make the public single-card Megatron port available at commit `5958e4276976b5a53dffe051c2cdb64938b6b74f`. The previously measured 16-update run used Python 3.12.14, torch 2.12.0, torch-npu 2.12.0.post2, Ray 2.58.1 and SGLang-Ascend 0.5.22.dev792 with CANN 9.3. Source the CANN environment before launching. Each command starts and shuts down its own local Ray cluster.
+Run both commands in a dedicated single-device environment. Install this Slime fork and make the single-card Megatron port available at commit `6e3360b586b9dcb35119864c5f61d5cbc38e2030` in [the Megatron fork](https://github.com/zhshgmail/Megatron-LM). This revision preserves per-token gradient normalization on the target PyTorch 2.12 stack by omitting a redundant singleton pipeline broadcast. The previously measured 16-update run used Python 3.12.14, torch 2.12.0, torch-npu 2.12.0.post2, Ray 2.58.1 and SGLang-Ascend 0.5.22.dev792 with CANN 9.3. Source the CANN environment before launching. Each command starts and shuts down its own local Ray cluster.
 
 For the public CANN 9.3 SGLang-Ascend image, create a venv with access to its installed PyTorch, torch-npu and SGLang packages. The original Slime training entry imports W&B at startup even when tracking is disabled. These are the overlay versions read back on the 950DT host.
 
