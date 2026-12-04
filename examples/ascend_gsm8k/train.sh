@@ -46,6 +46,9 @@ mkdir -- "$output"
 mkdir -- "$output/traces"
 source "$slime/scripts/models/qwen2.5-0.5B.sh"
 export PYTHONPATH="$slime:$megatron${PYTHONPATH:+:$PYTHONPATH}"
+# The CPU-scheduled rollout manager imports torch-npu during deserialization.
+# Keep the dedicated container's one-device visibility in its Ray workers.
+export RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TORCH_DEVICE_BACKEND_AUTOLOAD=1 ASCEND_USE_FIA=1
 args=(
     "${MODEL_ARGS[@]}"
