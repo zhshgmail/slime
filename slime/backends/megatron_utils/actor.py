@@ -188,7 +188,15 @@ class MegatronTrainRayActor(TrainRayActor):
             self.weight_updater.disconnect_rollout_engines()
         destroy_process_groups()
 
+        measure = os.environ.get("SLIME_ASCEND_950") == "1"
+        if measure:
+            torch.npu.synchronize()
+            free_before, _ = torch.npu.mem_get_info()
         torch_memory_saver.pause()
+        if measure:
+            torch.npu.synchronize()
+            free_after, _ = torch.npu.mem_get_info()
+            logger.info("trainer TMS pause free bytes %d -> %d", free_before, free_after)
 
         print_memory("after offload model")
 
@@ -197,7 +205,15 @@ class MegatronTrainRayActor(TrainRayActor):
         assert self.args.offload_train
         print_memory("before wake_up model")
 
+        measure = os.environ.get("SLIME_ASCEND_950") == "1"
+        if measure:
+            torch.npu.synchronize()
+            free_before, _ = torch.npu.mem_get_info()
         torch_memory_saver.resume()
+        if measure:
+            torch.npu.synchronize()
+            free_after, _ = torch.npu.mem_get_info()
+            logger.info("trainer TMS resume free bytes %d -> %d", free_before, free_after)
 
         clear_memory()
         reload_process_groups()

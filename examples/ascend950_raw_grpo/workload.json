@@ -1,0 +1,202 @@
+{
+  "workload": "slime-qwen05-gsm8k-grpo",
+  "rootTask": "port_slime_fresh_original",
+  "scenario": "Math reasoning RL: original GSM8K messages+label -> chat-template tokenizer -> SGLang Graph9 rollout -> original math reward -> grouped GRPO normalization -> original Megatron learner -> save0/cold restore -> original next rollout/update",
+  "originalEntry": {
+    "consumer": "train.py",
+    "slimeSourceRevision": "8216e89e69371d21c9871aad7d69f638ce44316e",
+    "archivedArgvSHA256": "af86d8ec3c7eebd33cd52b8c798c0ee615ef9aaf789fcd5137bd203bcc814ab6",
+    "policySourceSHA256": "1ea0bda35f61be7746b3635aaccb41c567d79cde66e12e989a8dc3444cb428a2"
+  },
+  "model": {
+    "name": "Qwen2.5-0.5B-Instruct",
+    "fullUpstreamRevision": null,
+    "weights": {
+      "name": "model.safetensors",
+      "bytes": 988097824,
+      "sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
+    },
+    "tokenizerFiles": [
+      {
+        "name": "tokenizer.json",
+        "bytes": 7031645,
+        "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+      },
+      {
+        "name": "tokenizer_config.json",
+        "bytes": 7305,
+        "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583"
+      },
+      {
+        "name": "vocab.json",
+        "bytes": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      {
+        "name": "merges.txt",
+        "bytes": 1671839,
+        "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+      }
+    ],
+    "configurationFiles": [
+      {
+        "name": "config.json",
+        "bytes": 659,
+        "sha256": "18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45"
+      },
+      {
+        "name": "generation_config.json",
+        "bytes": 242,
+        "sha256": "e558847a8b4402616f1273797b015104dc266fe4b520056fca88823ba8f8ebe6"
+      }
+    ],
+    "geometry": {
+      "layers": 24,
+      "hidden": 896,
+      "ffnHidden": 4864,
+      "heads": 14,
+      "queryGroups": 2,
+      "vocab": 151936,
+      "precision": "BF16",
+      "normalization": "RMSNorm",
+      "epsilon": 1e-06
+    }
+  },
+  "dataset": {
+    "name": "GSM8K",
+    "promptColumn": "messages",
+    "labelColumn": "label",
+    "applyChatTemplate": true,
+    "shuffle": true,
+    "files": [
+      {
+        "name": "test.parquet",
+        "bytes": 607228,
+        "sha256": "9d52516a0c4beeb4aeaf9d8f1c79546cd4e413d8e386b6ccc519fc8fc43216bd"
+      },
+      {
+        "name": "train.parquet",
+        "bytes": 3347161,
+        "sha256": "b96ce2c49d3fb021b771eb15b2ea4a6de6debe8c8840d89a9fc12827ac3b6d86"
+      }
+    ]
+  },
+  "training": {
+    "promptsPerRollout": 8,
+    "responsesPerPrompt": 4,
+    "globalBatchSize": 32,
+    "maxResponseTokens": 1024,
+    "temperature": 1.0,
+    "optimizer": "Adam",
+    "learningRate": 1e-06,
+    "beta1": 0.9,
+    "beta2": 0.98,
+    "weightDecay": 0.1,
+    "advantage": "GRPO",
+    "clipLow": 0.2,
+    "clipHigh": 0.28,
+    "klLossCoefficient": 0.0,
+    "entropyCoefficient": 0.0,
+    "TP": 1,
+    "PP": 1,
+    "CP": 1,
+    "maxTokensPerGpu": 9216,
+    "graphBatchSizes": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      32,
+      64,
+      128,
+      256
+    ]
+  },
+  "checkpoint": {
+    "input": "original continuous save0",
+    "samplerRestoreSHA256": "f06984839808ec0d5608f1340a2fd3814d1169df61c87f306f6ca7858f17bea1",
+    "immutableMembers": {
+      "iter_0000000/.metadata": {
+        "sha256": "d6f1a4703441a82363da6b9600adceea8dba74f2030cea12940c5cc2d1d8f15d",
+        "bytes": 115344
+      },
+      "iter_0000000/__0_0.distcp": {
+        "sha256": "176b4d904228145404dd34b631636e47428883b369a77452dfe0eef851dde981",
+        "bytes": 3458942370
+      },
+      "iter_0000000/__0_1.distcp": {
+        "sha256": "d01b069d100b475d38550aafa2b8c11c39dc6f315ace76b3a00f4940258e0e2c",
+        "bytes": 3458793095
+      },
+      "iter_0000000/common.pt": {
+        "sha256": "328ce8d74a862bf5898d201e8cb62a4ae5917407408f12fe86c832e962ef25f3",
+        "bytes": 54055
+      },
+      "iter_0000000/metadata.json": {
+        "sha256": "9817072de14c715c70e8435a7fee90bac30abaf6885fc53ade6fe88babeef851",
+        "bytes": 119
+      },
+      "rollout/global_dataset_state_dict_0.pt": {
+        "sha256": "2051a299b1f96ad77e01578fbfc570a34fbe1f821a0aa4c324cb27562ac673c1",
+        "bytes": 1573
+      },
+      "rollout/sampling_worker_0.json": {
+        "sha256": "8752c55bab723e8c0750153216fb185464da87247bdffbb71b983c096b128155",
+        "bytes": 22046
+      }
+    }
+  },
+  "stages": [
+    {
+      "layer": "operator",
+      "sample": "Original policy loss, clipping and delivered log-probability adjoints",
+      "check": "Use actual cold learner operands and delivered native dPolicy. Compare all output and adjoint values.",
+      "evidenceScope": "Historical original cold arm"
+    },
+    {
+      "layer": "subsystem",
+      "sample": "Same original rollout samples through sampler, rewards and learner",
+      "check": "Join by complete token identity and verify both learner operand populations on the same producer save0.",
+      "evidenceStatus": "PAIRED_LEARNER_UNVERIFIED"
+    },
+    {
+      "layer": "consumer",
+      "sample": "Original train.py GRPO, save and restore, plus evaluation",
+      "check": "Run original continuous, cold and evaluation with the fixed identity.",
+      "evidenceStatus": "SCOPED_HISTORICAL_COLD_ONLY_IN_THIS_SAMPLE"
+    },
+    {
+      "layer": "performance",
+      "sample": "Agreed hardware and original 20-rollout path",
+      "check": "Compare route, settings, end-to-end timings and memory to the agreed project baseline.",
+      "historicalDefaultGraphEvidence": "slime-stock-timing-result.json",
+      "evidenceStatus": "UNMEASURED_FOR_THIS_SAMPLE"
+    }
+  ],
+  "archive": {
+    "archive": {
+      "bytes": 8986582,
+      "sha256": "b3897afef312fa5a8bdfaa93ba195305d6a3c4de5addc2f1e23496ff90715a24"
+    },
+    "nativeTerminal": {
+      "bytes": 3880,
+      "sha256": "4093d368114759846d5c9ae0c55a64034d0d0e48129964ae887d86c2f03bce0d"
+    },
+    "source": {
+      "bytes": 44583,
+      "sha256": "1ea0bda35f61be7746b3635aaccb41c567d79cde66e12e989a8dc3444cb428a2"
+    },
+    "lossOverlay": {
+      "bytes": 98805,
+      "sha256": "5cee1d7f25e04be59eeb4f8cb26d23bf5981390acc5ba305e84ebf5271d3a372"
+    }
+  },
+  "executedReplay": {
+    "nativeSamples": 32,
+    "microbatches": 2,
+    "tokens": 10269,
+    "exactComparedValues": 41076
+  },
+  "acceptanceScope": "Historical original cold used a diagnostic trainer DSO. Full original paired learner, stock performance and whole acceptance are open."
+}

@@ -1,0 +1,6 @@
+{
+  "ray_router_sha256": {
+    "ray-2.59.0-cp312-cp312-manylinux2014_aarch64.whl": "09e2dd8ba367f07f1829fc2e35f41e9c3fa9f6ec0babace13d70ebe14e8cf662",
+    "sglang_router-0.3.2-cp38-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl": "40a10f3817b80377c2ceb326b625f24bd06eb97426e5044de722295ec7fa79c0"
+  }
+}

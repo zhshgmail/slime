@@ -1,0 +1,361 @@
+--- a/slime/backends/megatron_utils/__init__.py
++++ b/slime/backends/megatron_utils/__init__.py
+@@ -1,6 +1,11 @@
+ import logging
+ 
+ import torch
++
++from slime.ray.accelerator import on_ascend
++
++if on_ascend():
++    import megatron_adaptor  # install supplier Megatron and torch_npu adapters before model imports
+ 
+ try:
+     import deep_ep
+--- a/slime/backends/megatron_utils/actor.py
++++ b/slime/backends/megatron_utils/actor.py
+@@ -188,7 +188,15 @@
+             self.weight_updater.disconnect_rollout_engines()
+         destroy_process_groups()
+ 
++        measure = os.environ.get("SLIME_ASCEND_950") == "1"
++        if measure:
++            torch.npu.synchronize()
++            free_before, _ = torch.npu.mem_get_info()
+         torch_memory_saver.pause()
++        if measure:
++            torch.npu.synchronize()
++            free_after, _ = torch.npu.mem_get_info()
++            logger.info("trainer TMS pause free bytes %d -> %d", free_before, free_after)
+ 
+         print_memory("after offload model")
+ 
+@@ -197,7 +205,15 @@
+         assert self.args.offload_train
+         print_memory("before wake_up model")
+ 
++        measure = os.environ.get("SLIME_ASCEND_950") == "1"
++        if measure:
++            torch.npu.synchronize()
++            free_before, _ = torch.npu.mem_get_info()
+         torch_memory_saver.resume()
++        if measure:
++            torch.npu.synchronize()
++            free_after, _ = torch.npu.mem_get_info()
++            logger.info("trainer TMS resume free bytes %d -> %d", free_before, free_after)
+ 
+         clear_memory()
+         reload_process_groups()
+--- a/slime/backends/megatron_utils/model.py
++++ b/slime/backends/megatron_utils/model.py
+@@ -587,6 +587,9 @@
+         # batching is on so the scheduler's samples-seen counter tracks reality.
+         assert update_successful
+         opt_param_scheduler.step(increment=step_global_batch_size)
++        if os.environ.get("SLIME_ASCEND_950") == "1":
++            logger.info("GRPO optimizer committed rollout=%d step=%d samples=%d scheduler=%d",
++                        rollout_id, step_id, step_global_batch_size, opt_param_scheduler.num_steps)
+ 
+     # release grad
+     for model_chunk in model:
+--- a/slime/backends/sglang_utils/sglang_engine.py
++++ b/slime/backends/sglang_utils/sglang_engine.py
+@@ -30,6 +30,10 @@
+ 
+ 
+ def _to_local_gpu_id(physical_gpu_id: int) -> int:
++    from slime.ray.accelerator import ascend_local_id, on_ascend
++
++    if on_ascend():
++        return ascend_local_id(physical_gpu_id)
+     cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
+     if not cvd:
+         return physical_gpu_id  # no remapping
+@@ -192,7 +196,15 @@
+ 
+     def _init_normal(self, server_args_dict):
+         logger.info(f"Launch HttpServerEngineAdapter at: {self.server_host}:{self.server_port}")
+-        self.process = launch_server_process(ServerArgs(**server_args_dict))
++        resolved = ServerArgs(**server_args_dict)
++        if os.environ.get("SLIME_ASCEND_950") == "1":
++            expected = {"device": "npu", "enable_memory_saver": True, "disable_cuda_graph": False,
++                        "cuda_graph_bs": [1, 2, 4, 8, 16, 32, 64, 128, 256]}
++            actual = {key: getattr(resolved, key, None) for key in expected}
++            logger.info("Ascend SGLang resolved serving settings %s", actual)
++            if actual != expected:
++                raise ValueError(f"SGLang configuration differs from the fixed graph/offload workload: {actual}")
++        self.process = launch_server_process(resolved)
+ 
+         if self.worker_type == "encoder":
+             return
+@@ -364,16 +376,22 @@
+ 
+     def release_memory_occupation(self):
+         self.flush_cache()
+-        return self._make_request("release_memory_occupation")
++        response = self._make_request("release_memory_occupation")
++        if os.environ.get("SLIME_ASCEND_950") == "1":
++            logger.info("SGLang release_memory_occupation returned %s", response)
++        return response
+ 
+     def resume_memory_occupation(self, tags: list[str] = None):
+         """
+         Available tags for multi-stage resume: weights, kv_cache
+         """
+-        return self._make_request(
++        response = self._make_request(
+             "resume_memory_occupation",
+             {"tags": tags},
+         )
++        if os.environ.get("SLIME_ASCEND_950") == "1":
++            logger.info("SGLang resume_memory_occupation tags=%s returned %s", tags, response)
++        return response
+ 
+     def check_weights(self, action: str):
+         return self._make_request("weights_checker", {"action": action})
+--- /dev/null
++++ b/slime/ray/accelerator.py
+@@ -0,0 +1,33 @@
++"""Ray resource selection for the opt-in, single-visible-device Ascend entry."""
++import os
++
++import ray
++
++
++def on_ascend():
++    return os.environ.get("SLIME_ASCEND_950") == "1"
++
++
++def resource_name():
++    return "NPU" if on_ascend() else "GPU"
++
++
++def actor_resources(amount):
++    if on_ascend():
++        return {"num_gpus": 0, "resources": {"NPU": amount}}
++    return {"num_gpus": amount}
++
++
++def assigned_id():
++    if on_ascend():
++        ids = ray.get_runtime_context().get_accelerator_ids()["NPU"]
++        (assigned,) = ids
++        return int(assigned)
++    return ray.get_gpu_ids()[0]
++
++
++def ascend_local_id(assigned):
++    visible = os.environ["ASCEND_RT_VISIBLE_DEVICES"].split(",")
++    if len(visible) != 1 or assigned not in (0, int(visible[0])):
++        raise ValueError(f"Expected one visible NPU matching Ray id {assigned}, got {visible}")
++    return 0
+--- a/slime/ray/actor_group.py
++++ b/slime/ray/actor_group.py
+@@ -4,6 +4,7 @@
+ from ray.util.placement_group import PlacementGroup
+ from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
+ 
++from slime.ray.accelerator import actor_resources, on_ascend
+ from slime.ray.utils import NOSET_VISIBLE_DEVICES_ENV_VARS_LIST
+ 
+ 
+@@ -62,10 +63,13 @@
+         if self.args.offload_train and self.args.train_backend == "megatron":
+             import torch_memory_saver
+ 
+-            for path in [
++            preload_libraries = [
+                 "torch_memory_saver_hook_mode_preload_cu12.abi3.so",
+                 "torch_memory_saver_hook_mode_preload.abi3.so",
+-            ]:
++            ]
++            if on_ascend():
++                preload_libraries = [os.environ.get("SLIME_NPU_TMS_LIBRARY", "torch_memory_saver_hook_mode_preload.abi3.so")]
++            for path in preload_libraries:
+                 dynlib_path = os.path.join(
+                     os.path.dirname(os.path.dirname(torch_memory_saver.__file__)),
+                     path,
+@@ -89,7 +93,7 @@
+ 
+         actor_impl = MegatronTrainRayActor
+ 
+-        TrainRayActor = ray.remote(num_gpus=1, runtime_env={"env_vars": env_vars})(actor_impl)
++        TrainRayActor = ray.remote(runtime_env={"env_vars": env_vars})(actor_impl)
+ 
+         # Create worker actors
+         self._actor_handlers = []
+@@ -97,7 +101,7 @@
+         for rank in range(world_size):
+             actor = TrainRayActor.options(
+                 num_cpus=num_gpus_per_actor,
+-                num_gpus=num_gpus_per_actor,
++                **actor_resources(num_gpus_per_actor),
+                 scheduling_strategy=PlacementGroupSchedulingStrategy(
+                     placement_group=pg,
+                     placement_group_bundle_index=reordered_bundle_indices[rank],
+--- a/slime/ray/placement_group.py
++++ b/slime/ray/placement_group.py
+@@ -6,16 +6,17 @@
+ from ray.util.placement_group import placement_group
+ from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
+ 
++from .accelerator import actor_resources, assigned_id, resource_name
+ from .actor_group import RayTrainGroup
+ from .rollout import RolloutManager
+ 
+ logger = logging.getLogger(__name__)
+ 
+ 
+-@ray.remote(num_gpus=1)
++@ray.remote(**actor_resources(1))
+ class InfoActor:
+     def get_ip_and_gpu_id(self):
+-        return ray.util.get_node_ip_address(), ray.get_gpu_ids()[0]
++        return ray.util.get_node_ip_address(), assigned_id()
+ 
+ 
+ def sort_key(x):
+@@ -41,7 +42,7 @@
+ 
+ def _create_placement_group(num_gpus):
+     """Create a placement group with the specified number of GPUs."""
+-    bundles = [{"GPU": 1, "CPU": 1} for _ in range(num_gpus)]
++    bundles = [{resource_name(): 1, "CPU": 1} for _ in range(num_gpus)]
+     pg = placement_group(bundles, strategy="PACK")
+     num_bundles = len(bundles)
+ 
+--- a/slime/ray/rollout.py
++++ b/slime/ray/rollout.py
+@@ -28,6 +28,7 @@
+ 
+ from ..utils.metric_utils import has_repetition
+ from .rollout_validation import validate_server_group_gpu_indices
++from .accelerator import actor_resources
+ from .utils import NOSET_VISIBLE_DEVICES_ENV_VARS_LIST, Lock
+ 
+ logging.getLogger("httpx").setLevel(logging.WARNING)
+@@ -136,7 +137,7 @@
+             }
+             rollout_engine = RolloutRayActor.options(
+                 num_cpus=num_cpus,
+-                num_gpus=num_gpus,
++                **actor_resources(num_gpus),
+                 scheduling_strategy=scheduling_strategy,
+                 runtime_env={
+                     "env_vars": env_vars,
+--- a/slime/ray/train_actor.py
++++ b/slime/ray/train_actor.py
+@@ -9,6 +9,7 @@
+ import torch.distributed as dist
+ 
+ import slime.utils.eval_config
++from slime.ray.accelerator import ascend_local_id, assigned_id, on_ascend
+ from slime.ray.ray_actor import RayActor
+ from slime.utils.distributed_utils import init_gloo_group
+ from slime.utils.logging_utils import configure_logger
+@@ -18,6 +19,8 @@
+ 
+ 
+ def get_local_gpu_id():
++    if on_ascend():
++        return ascend_local_id(assigned_id())
+     cvd = os.environ.get("CUDA_VISIBLE_DEVICES", None)
+     if cvd is None:
+         return ray.get_gpu_ids()[0]
+@@ -56,7 +59,10 @@
+         torch.serialization.add_safe_globals([slime.utils.eval_config.EvalDatasetConfig])
+ 
+         local_rank = int(os.environ.get("LOCAL_RANK", 0))
+-        torch.cuda.set_device(f"cuda:{local_rank}")
++        if on_ascend():
++            torch.npu.set_device(local_rank)
++        else:
++            torch.cuda.set_device(f"cuda:{local_rank}")
+ 
+         backend = args.distributed_backend
+ 
+@@ -68,6 +74,9 @@
+ 
+         args.rank = dist.get_rank()
+         args.world_size = dist.get_world_size()
++
++        if on_ascend():
++            return
+ 
+         try:
+             if torch.version.hip is not None:
+--- a/slime/utils/memory_utils.py
++++ b/slime/utils/memory_utils.py
+@@ -1,5 +1,7 @@
+ import gc
+ import logging
++
++from slime.ray.accelerator import on_ascend
+ 
+ import psutil
+ import torch
+@@ -12,13 +14,14 @@
+     torch.cuda.synchronize()
+     gc.collect()
+     torch.cuda.empty_cache()
+-    if clear_host_memory:
++    if clear_host_memory and not on_ascend():
+         torch._C._host_emptyCache()
+ 
+ 
+ def available_memory():
+-    device = torch.cuda.current_device()
+-    free, total = torch.cuda.mem_get_info(device)
++    accelerator = torch.npu if on_ascend() else torch.cuda
++    device = accelerator.current_device()
++    free, total = accelerator.mem_get_info(device)
+     vm = psutil.virtual_memory()
+     return {
+         "gpu": str(device),
+--- a/slime/utils/processing_utils.py
++++ b/slime/utils/processing_utils.py
+@@ -2,10 +2,11 @@
+ import io
+ import json
+ import logging
++import os
+ from pathlib import Path
+ 
+ from PIL import Image
+-from transformers import AutoProcessor, AutoTokenizer, PreTrainedTokenizerBase, ProcessorMixin
++from transformers import AutoTokenizer, PreTrainedTokenizerBase
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -83,6 +84,15 @@
+ 
+ 
+ def load_processor(name_or_path: str, **kwargs):
++    config = Path(name_or_path) / "config.json"
++    if os.environ.get("SLIME_ASCEND_950") == "1" and config.is_file():
++        metadata = json.loads(config.read_text())
++        # Text-only Qwen2 has no image processor; the caller already loaded its tokenizer.
++        if (metadata.get("architectures") == ["Qwen2ForCausalLM"] and "auto_map" not in metadata
++                and not any((config.parent / f).exists() for f in ("processor_config.json", "preprocessor_config.json"))):
++            return None
++    from transformers import AutoProcessor, ProcessorMixin
++
+     try:
+         proc = AutoProcessor.from_pretrained(name_or_path, **kwargs)
+     except (OSError, ValueError) as e:
+--- a/train.py
++++ b/train.py
+@@ -103,5 +103,13 @@
+ 
+ 
+ if __name__ == "__main__":
++    from slime.ray.accelerator import on_ascend
++
++    if on_ascend():
++        import os
++        import megatron_adaptor
++
++        ray.init(address="local", num_gpus=0, resources={"NPU": 1},
++                 include_dashboard=False, _temp_dir=os.environ["SLIME_RAY_TMPDIR"])
+     args = parse_args()
+     train(args)

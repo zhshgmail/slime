@@ -196,7 +196,15 @@ class SGLangEngine(RayActor):
 
     def _init_normal(self, server_args_dict):
         logger.info(f"Launch HttpServerEngineAdapter at: {self.server_host}:{self.server_port}")
-        self.process = launch_server_process(ServerArgs(**server_args_dict))
+        resolved = ServerArgs(**server_args_dict)
+        if os.environ.get("SLIME_ASCEND_950") == "1":
+            expected = {"device": "npu", "enable_memory_saver": True, "disable_cuda_graph": False,
+                        "cuda_graph_bs": [1, 2, 4, 8, 16, 32, 64, 128, 256]}
+            actual = {key: getattr(resolved, key, None) for key in expected}
+            logger.info("Ascend SGLang resolved serving settings %s", actual)
+            if actual != expected:
+                raise ValueError(f"SGLang configuration differs from the fixed graph/offload workload: {actual}")
+        self.process = launch_server_process(resolved)
 
         if self.worker_type == "encoder":
             return
@@ -368,16 +376,22 @@ class SGLangEngine(RayActor):
 
     def release_memory_occupation(self):
         self.flush_cache()
-        return self._make_request("release_memory_occupation")
+        response = self._make_request("release_memory_occupation")
+        if os.environ.get("SLIME_ASCEND_950") == "1":
+            logger.info("SGLang release_memory_occupation returned %s", response)
+        return response
 
     def resume_memory_occupation(self, tags: list[str] = None):
         """
         Available tags for multi-stage resume: weights, kv_cache
         """
-        return self._make_request(
+        response = self._make_request(
             "resume_memory_occupation",
             {"tags": tags},
         )
+        if os.environ.get("SLIME_ASCEND_950") == "1":
+            logger.info("SGLang resume_memory_occupation tags=%s returned %s", tags, response)
+        return response
 
     def check_weights(self, action: str):
         return self._make_request("weights_checker", {"action": action})

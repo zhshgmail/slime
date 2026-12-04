@@ -1,0 +1,20 @@
+# Qwen2.5-0.5B GRPO from the original Slime driver on Ascend 950DT
+
+This experimental recipe starts at THUDM/slime commit bf14dc21. It selects single-card BF16 Megatron training, weight conversion with Megatron-Bridge, SGLang decode graphs, and physical memory offload. The CPU component tests exercise the training schedule, Ray resource requests, clipping gradients, reward scoring and the saved data cursor. Target training, cold resume and matched throughput require separate measurements.
+
+Copy this directory to a writable location. With Git and Python available, run:
+
+```bash
+bash acquire_sources.sh sources
+python prepare.py --source sources/source --deps sources/deps
+```
+
+In the CANN 9.3 SGLang-Ascend image, expose one available 950DT, the Qwen2.5-0.5B-Instruct model under /inputs/model, and the two GSM8K parquet files under /inputs/data. The file hashes and original workload are in workload.json. Supply an ARM64 CPython 3.12 wheelhouse for the packages in install.sh. The container also needs the matching torch-npu runtime and NPU memory saver preload library. The results directory must have space for distributed checkpoints and rollout traces.
+
+```bash
+bash install.sh /path/to/wheelhouse
+bash run.sh continuous
+bash run.sh resume
+```
+
+The second command starts 20 GRPO updates. The last command launches a new process and loads checkpoint 9 written by the continuous run. Each arm stores its own log, input hashes, traces and evaluation. The reference for throughput is an independently attributable implementation at the same workload and on the same hardware.

@@ -2,10 +2,11 @@ import base64
 import io
 import json
 import logging
+import os
 from pathlib import Path
 
 from PIL import Image
-from transformers import AutoProcessor, AutoTokenizer, PreTrainedTokenizerBase, ProcessorMixin
+from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,15 @@ def _try_load_glm4v_processor(name_or_path: str, **kwargs):
 
 
 def load_processor(name_or_path: str, **kwargs):
+    config = Path(name_or_path) / "config.json"
+    if os.environ.get("SLIME_ASCEND_950") == "1" and config.is_file():
+        metadata = json.loads(config.read_text())
+        # Text-only Qwen2 has no image processor; the caller already loaded its tokenizer.
+        if (metadata.get("architectures") == ["Qwen2ForCausalLM"] and "auto_map" not in metadata
+                and not any((config.parent / f).exists() for f in ("processor_config.json", "preprocessor_config.json"))):
+            return None
+    from transformers import AutoProcessor, ProcessorMixin
+
     try:
         proc = AutoProcessor.from_pretrained(name_or_path, **kwargs)
     except (OSError, ValueError) as e:
