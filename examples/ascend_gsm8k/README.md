@@ -103,3 +103,12 @@ SLIME_TRANSFORMER_IMPL=transformer_engine bash examples/ascend_gsm8k/train.sh br
 ```
 
 The original actor selected the Qwen2 Bridge TE layer specification. Both optimizer updates completed, and the second set of 32 responses used weight version 2. The archived run's final checker initially rejected a scalar gradient norm printed as an NPU tensor. The corrected checker was replayed on the original log and traces. This run covered single-device BF16 training and online weight transfer.
+
+To measure the longer BF16 TE recipe with the same environment and model, export `SLIME_TRANSFORMER_IMPL=transformer_engine` before both the `bridge20` and `bridge-resume9` commands above. Use one output root so that the second process can load the first process's checkpoint 9. Check each training response against the serving version active for its rollout:
+
+```bash
+python examples/ascend_gsm8k/check_bridge_handoff.py "$RUN_DIR/bridge20" --schedule bridge20
+python examples/ascend_gsm8k/check_bridge_handoff.py "$RUN_DIR/bridge-resume9" --schedule bridge-resume9
+```
+
+The continuous run uses rollout IDs 0–19 and serving versions 1–20. The resumed run uses rollout IDs 10–19 and its new serving process assigns versions 1–10. Check the checkpoint load and the saved input cursor separately when comparing the two runs.

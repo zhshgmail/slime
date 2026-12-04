@@ -1,4 +1,4 @@
-"""Verify the two optimizer updates and serving weight versions in a bridge2 run."""
+"""Verify optimizer updates and per-response serving weight versions in the single-card Bridge example."""
 import argparse
 import ast
 import json
@@ -9,7 +9,10 @@ from pathlib import Path
 from compare_resume import indexed, split_tokens
 
 
-def read_steps(text):
+SCHEDULES = {"bridge2": range(2), "bridge20": range(20), "bridge-resume9": range(10, 20)}
+
+
+def read_steps(text, expected_steps=range(2)):
     text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
     steps = []
     for number, fields in re.findall(r'model\.py:\d+ - step (\d+): (\{[^\n]*\})', text):
@@ -28,16 +31,18 @@ def read_steps(text):
         if not all(type(value) in (int, float) and math.isfinite(value) for value in (loss, grad)) or grad <= 0:
             raise ValueError(f'invalid training metrics at step {step}')
         steps.append(dict(step=step, loss=loss, gradient_norm=grad))
-    if [row['step'] for row in steps] != [0, 1]:
-        raise ValueError(f'expected exactly optimizer steps 0 and 1, got {steps}')
+    actual_steps = [row['step'] for row in steps]
+    if actual_steps != list(expected_steps):
+        raise ValueError(f'expected optimizer steps {list(expected_steps)}, got {actual_steps}')
     return steps
 
 
-def check_handoff(stage):
-    steps = read_steps((stage / "train.log").read_text(errors="replace"))
-    for metrics in steps:
+def check_handoff(stage, schedule="bridge2"):
+    steps = read_steps((stage / "train.log").read_text(errors="replace"), SCHEDULES[schedule])
+    # The independent serving process starts at version 1 after loading its actor.
+    for version, metrics in enumerate(steps, start=1):
         step = metrics["step"]
-        expected_version = str(step + 1)
+        expected_version = str(version)
         samples = indexed(stage, step)
         generated_tokens = 0
         for index, sample in samples.items():
@@ -51,5 +56,7 @@ def check_handoff(stage):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", type=Path, help="bridge2 directory containing train.log and traces/")
-    print(json.dumps(check_handoff(parser.parse_args().stage), allow_nan=False, indent=2))
+    parser.add_argument("stage", type=Path, help="original stage directory containing train.log and traces/")
+    parser.add_argument("--schedule", choices=SCHEDULES, default="bridge2")
+    args = parser.parse_args()
+    print(json.dumps(check_handoff(args.stage, args.schedule), allow_nan=False, indent=2))
