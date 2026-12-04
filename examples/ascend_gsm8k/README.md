@@ -31,7 +31,26 @@ The report joins responses by rollout and sample ID, checks the prompt tokens, g
 
 ### Two rollouts with Megatron Bridge
 
-Use the same single-device environment, model and Parquet files. Also make the compatible NVIDIA Megatron Bridge source (tested locally with the staged 0.3.0rc0) importable in the driver and Ray workers. Set `BRIDGE_DIR` to the directory containing `megatron/bridge` (usually `src` in a source checkout).
+Use the same single-device environment, model and Parquet files. The tested Bridge comes from the public [Megatron-Bridge fork](https://github.com/zhshgmail/Megatron-Bridge/commit/7fcf4286f2a62c703cddd074f713894b3faa199b). Its `src/megatron/bridge` tree matches all 238 files in the runtime that loaded the Qwen2 weights on 950DT. Both this revision and its base declare 0.3.0rc0. In the recipe environment, the base commit imports the optional distillation package `modelopt` during startup and fails before Qwen2 can load. The fork defers that import until distillation is requested.
+
+Fetch the tested source into a new directory (the commands below run from its parent). With the matching Megatron checkout and the example's Python environment active, confirm the import path before starting Ray.
+
+```bash
+git init Megatron-Bridge
+git -C Megatron-Bridge fetch --depth=1 https://github.com/zhshgmail/Megatron-Bridge.git 7fcf4286f2a62c703cddd074f713894b3faa199b
+git -C Megatron-Bridge checkout --detach FETCH_HEAD
+export BRIDGE_DIR="$PWD/Megatron-Bridge/src"
+PYTHONPATH="$BRIDGE_DIR:$MEGATRON_DIR${PYTHONPATH:+:$PYTHONPATH}" python - <<'PYTHON'
+import inspect
+import os
+from pathlib import Path
+from megatron.bridge import AutoBridge
+
+source = Path(inspect.getfile(AutoBridge)).resolve()
+assert source.is_relative_to(Path(os.environ["BRIDGE_DIR"]).resolve()), source
+print(source)
+PYTHON
+```
 
 ```bash
 PYTHONPATH="$BRIDGE_DIR${PYTHONPATH:+:$PYTHONPATH}" bash examples/ascend_gsm8k/train.sh bridge2 \
