@@ -38,7 +38,9 @@ if [[ ${2:-} == --print ]]; then printf '%q ' "${args[@]}"; printf '\n'; exit 0;
 [[ ${ASCEND_RT_VISIBLE_DEVICES:-} =~ ^[0-9]+$ ]] || { echo "Expected one parent-admitted visible NPU" >&2; exit 2; }
 [[ ${PYTORCH_NPU_ALLOC_CONF:-} != *expandable_segments:True* ]] || { echo "Expandable segments conflict with physical TMS offload" >&2; exit 2; }
 mkdir -- "$out"
-export SLIME_RAY_TMPDIR="$out/ray" TMPDIR="$out/tmp" XDG_CACHE_HOME="$out/cache" TORCH_EXTENSIONS_DIR="$out/extensions"
+# Ray UNIX socket names include its session ID below this directory.
+export SLIME_RAY_TMPDIR="${SLIME_RAY_TMPDIR:-$(mktemp -d /tmp/slime-ray.XXXXXX)}"
+export TMPDIR="$out/tmp" XDG_CACHE_HOME="$out/cache" TORCH_EXTENSIONS_DIR="$out/extensions"
 mkdir -p "$SLIME_RAY_TMPDIR" "$TMPDIR" "$XDG_CACHE_HOME" "$TORCH_EXTENSIONS_DIR"
 export PYTHONUNBUFFERED=1
 python=.venv/bin/python
