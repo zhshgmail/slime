@@ -88,6 +88,12 @@ def _get_model_provider_func(
 
         bridge = patch_auto_bridge_hf_config(AutoBridge.from_hf_pretrained(args.hf_checkpoint, trust_remote_code=True))
         provider = bridge.to_megatron_provider(load_weights=False)
+        if getattr(args, "transformer_impl", None) == "local" and bridge.hf_pretrained.config.model_type == "qwen2":
+            from megatron.bridge.models.gpt_provider import local_layer_spec
+
+            provider.transformer_layer_spec = local_layer_spec
+            if getattr(args, "use_cpu_initialization", False):
+                provider.use_cpu_initialization = True
         # TODO: we should not manually set this...
         provider.tensor_model_parallel_size = args.tensor_model_parallel_size
         provider.pipeline_model_parallel_size = args.pipeline_model_parallel_size
