@@ -37,6 +37,9 @@ def inputs(model, data):
 
 def checkpoint(root, step):
     import torch
+    tracker = root / "latest_checkpointed_iteration.txt"
+    if not tracker.is_file():
+        raise FileNotFoundError(tracker)
     d = root / f"iter_{step:07}"
     cursor = root / f"rollout/global_dataset_state_dict_{step}.pt"
     common = torch.load(d / "common.pt", map_location="cpu", weights_only=False)
