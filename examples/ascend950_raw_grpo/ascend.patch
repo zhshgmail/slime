@@ -284,6 +284,19 @@
  
          try:
              if torch.version.hip is not None:
+--- a/slime/utils/arguments.py
++++ b/slime/utils/arguments.py
+@@ -99,6 +99,10 @@
+             )
+ 
+             reset_arg(parser, "--distributed-backend", type=str, default="nccl")
++            if os.environ.get("SLIME_ASCEND_950") == "1":
++                backend = parser._option_string_actions["--distributed-backend"]
++                if backend.choices is not None and "hccl" not in backend.choices:
++                    backend.choices = [*backend.choices, "hccl"]
+             reset_arg(parser, "--distributed-timeout-minutes", type=int, default=10)
+ 
+             return parser
 --- a/slime/utils/memory_utils.py
 +++ b/slime/utils/memory_utils.py
 @@ -1,5 +1,7 @@

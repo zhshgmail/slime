@@ -99,6 +99,10 @@ def get_slime_extra_args_provider(add_custom_arguments=None):
             )
 
             reset_arg(parser, "--distributed-backend", type=str, default="nccl")
+            if os.environ.get("SLIME_ASCEND_950") == "1":
+                backend = parser._option_string_actions["--distributed-backend"]
+                if backend.choices is not None and "hccl" not in backend.choices:
+                    backend.choices = [*backend.choices, "hccl"]
             reset_arg(parser, "--distributed-timeout-minutes", type=int, default=10)
 
             return parser
