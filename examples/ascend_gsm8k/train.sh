@@ -59,7 +59,7 @@ args=(
     --prompt-data "$data/train.parquet" --input-key messages --label-key label --apply-chat-template
     --rollout-shuffle --rollout-seed 42 --rm-type math --num-rollout 20
     --rollout-batch-size 8 --n-samples-per-prompt 4 --num-steps-per-rollout 1
-    --global-batch-size 32 --micro-batch-size 1 --use-dynamic-batch-size --max-tokens-per-gpu 9216
+    --global-batch-size 32 --micro-batch-size 1
     --rollout-max-response-len 1024 --rollout-temperature 1
     --eval-interval 20 --eval-prompt-data gsm8k "$data/test.parquet"
     --n-samples-per-eval-prompt 1 --eval-max-response-len 1024 --eval-top-k 1
