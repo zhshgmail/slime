@@ -39,3 +39,15 @@ PYTHONPATH="$BRIDGE_DIR${PYTHONPATH:+:$PYTHONPATH}" bash examples/ascend_gsm8k/t
 ```
 
 Start from the original BF16 HF directory. Slime constructs the local Qwen2 Bridge provider, imports the HF weights with AutoBridge, and compares the initial push with SGLang's original weights. The two training rollouts each use eight prompts, four responses per prompt and one optimizer update. Between rollouts the colocated updater sends the actor snapshot through Bridge to SGLang. This stage writes its command, log and both sample traces under `bridge2`. It skips held-out evaluation and checkpoint saving. Inspect the optimizer step logs and the sample weight versions for both rollouts to check the handoff.
+
+#### SGLang warm-up on CANN 9.3
+
+If warm-up exits in `alloc_extend_kernel` with CANN error `207000`, check the SGLang allocator loaded by the rollout worker. In image revision `0.5.22.dev792+g04f740580`, requests for fewer than 200 new KV pages always select the custom kernel. Setting an environment variable on this revision alone still takes that path.
+
+For that revision, the [SGLang allocator backport](https://github.com/zhshgmail/sglang/commit/4fe3d53941b62a21dfd0d2811ee72fcffeca6672) adds an opt-in switch for the existing eager allocator. Use its `python/sglang/srt/hardware_backend/npu/allocator_npu.py` with the matching SGLang installation, then export `SGLANG_NPU_USE_NAIVE_ALLOC_EXTEND=1` before starting Ray. To check which source the rollout environment will load, run the following in its Python environment.
+
+```bash
+python -c 'import inspect; from sglang.srt.hardware_backend.npu import allocator_npu as a; print(a.__file__); print(inspect.getsource(a.NPUPagedTokenToKVPoolAllocator.__init__))'
+```
+
+The constructor in the backport reads the switch. Confirm successful rollout and weight handoff using both optimizer steps and the weight versions in the two sample traces.
