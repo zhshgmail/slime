@@ -1,4 +1,5 @@
 import dataclasses
+import os
 from argparse import Namespace
 from collections.abc import Sequence
 
@@ -48,7 +49,18 @@ def _get_megatron_full_params(
     monkey_patch_torch_reductions()
     pp_size = mpu.get_pipeline_model_parallel_world_size()
     ep_size = mpu.get_expert_model_parallel_world_size()
+    tp_size = mpu.get_tensor_model_parallel_world_size()
+    etp_size = mpu.get_expert_tensor_parallel_world_size()
     rank = dist.get_rank()
+    use_npu_cpu_ipc = (
+        hasattr(torch, "npu")
+        and torch.npu.is_available()
+        and os.environ.get("SLIME_NPU_CPU_WEIGHT_IPC") == "1"
+    )
+    if use_npu_cpu_ipc and pp_size == 1 and ep_size == 1 and tp_size == 1 and etp_size == 1:
+        # Keep weights on CPU end-to-end when training is offloaded on NPU so
+        # no NPU/HCCL allocations occur while torch_memory_saver is paused.
+        return [megatron_local_weights[info.name].detach().cpu() for info in megatron_local_param_infos]
     # init params:
     params = []
     for info in megatron_local_param_infos:

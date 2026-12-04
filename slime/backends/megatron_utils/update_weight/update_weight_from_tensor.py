@@ -2,9 +2,12 @@ from argparse import Namespace
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import os
+
 import ray
 import torch
 import torch.distributed as dist
+import torch.multiprocessing
 from megatron.core import mpu
 from ray import ObjectRef
 from ray.actor import ActorHandle
@@ -242,12 +245,23 @@ def _send_to_colocated_engine(
                 converted_named_tensors_by_dtypes[dtype] = []
             converted_named_tensors_by_dtypes[dtype].append((name, tensor))
 
+    use_npu_cpu_ipc = (
+        hasattr(torch, "npu")
+        and torch.npu.is_available()
+        and os.environ.get("SLIME_NPU_CPU_WEIGHT_IPC") == "1"
+    )
+    if use_npu_cpu_ipc and torch.multiprocessing.get_sharing_strategy() != "file_system":
+        torch.multiprocessing.set_sharing_strategy("file_system")
+
     serialized_tensors = []
     for _dtype, named_tensors in converted_named_tensors_by_dtypes.items():
         flattened_tensor_bucket = FlattenedTensorBucket(named_tensors=named_tensors)
         metadata = flattened_tensor_bucket.get_metadata()
+        flattened_tensor = flattened_tensor_bucket.get_flattened_tensor()
+        if use_npu_cpu_ipc:
+            flattened_tensor = flattened_tensor.cpu()
         flattened_tensor_data = {
-            "flattened_tensor": flattened_tensor_bucket.get_flattened_tensor(),
+            "flattened_tensor": flattened_tensor,
             "metadata": metadata,
         }
         long_live_tensors.append(flattened_tensor_data)

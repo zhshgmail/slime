@@ -78,6 +78,7 @@ class RayTrainGroup:
                 )
 
             env_vars["LD_PRELOAD"] = dynlib_path
+            env_vars["TMS_HOOK_MODE"] = "preload"
             env_vars["TMS_INIT_ENABLE"] = "1"
             env_vars["TMS_INIT_ENABLE_CPU_BACKUP"] = "1"
 
