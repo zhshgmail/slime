@@ -11,6 +11,14 @@ python prepare.py --source sources/source --deps sources/deps
 
 In the CANN 9.3 SGLang-Ascend image, expose one available 950DT, the Qwen2.5-0.5B-Instruct model under /inputs/model, and the two GSM8K parquet files under /inputs/data. The file hashes and original workload are in workload.json. Supply an ARM64 CPython 3.12 wheelhouse for the packages in install.sh. The [public wheel preparation tool](https://gitcode.com/zhengshencn_hwca/npu-autoport-pipeline/blob/8ce1dafe1de6a39da7488504198fb4849e885044/docs/examples/slime-gsm8k-minimal-training/public-cann/download_wheels.py) can build this wheelhouse on a connected machine. The installer verifies the pinned Ray, router and PyArrow archives and records the installed wheel hashes in install-record/verified-wheels.json. It also writes and reads a Parquet table with the recipe’s NumPy version before training. The container also needs the matching torch-npu runtime and NPU memory saver preload library. The results directory must have space for distributed checkpoints and rollout traces.
 
+For the pinned CANN 9.3 image, prepare two Python source overrides before training. The SGLang graph runner passes the NPU graph by keyword to the memory saver. The saver forwards automatic dispatch capture to torch-npu so decode replay can update the captured inputs. Copy these two stock files from the same image, then run:
+
+```bash
+bash prepare_graph_sources.sh npu_cudagraph_backend.py entrypoint.py graph-sources
+```
+
+Bind `graph-sources/npu_cudagraph_backend.py` read-only at `/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/graph_runner/npu_cudagraph_backend.py` and `graph-sources/entrypoint.py` read-only at `/usr/local/python3.12.14/lib/python3.12/site-packages/torch_memory_saver/entrypoint.py` in both training containers. The preparation command checks both stock source hashes before applying the patch.
+
 ```bash
 bash install.sh /path/to/wheelhouse
 .venv/bin/python verify_sglang_parser.py

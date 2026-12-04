@@ -1,0 +1,81 @@
+--- a/npu_cudagraph_backend.py
++++ b/npu_cudagraph_backend.py
+@@ -13,8 +13,7 @@
+ from __future__ import annotations
+ 
+ from concurrent.futures import ThreadPoolExecutor
+-from contextlib import AbstractContextManager, contextmanager
+-from functools import partial
++from contextlib import contextmanager
+ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
+ 
+ import numpy as np
+@@ -111,27 +110,26 @@
+         else:
+             skip_guard_context = empty_context()
+ 
+-        graph_ctx: Callable[..., AbstractContextManager]
+         if (
+             self._memory_saver_adapter is not None
+             and self._memory_saver_adapter.enabled
+         ):
+-            graph_ctx = partial(
+-                self._memory_saver_adapter.cuda_graph,
++            graph_ctx = self._memory_saver_adapter.cuda_graph(
++                cuda_graph=graph,
+                 tag=GPU_MEMORY_TYPE_CUDA_GRAPH,
++                pool=self._pool,
++                stream=self._capture_stream,
++                auto_dispatch_capture=True,
+             )
+         else:
+-            graph_ctx = torch.npu.graph
+-
+-        with (
+-            skip_guard_context,
+-            graph_ctx(
++            graph_ctx = torch.npu.graph(
+                 graph,
+                 pool=self._pool,
+                 stream=self._capture_stream,
+                 auto_dispatch_capture=True,
+-            ),
+-        ):
++            )
++
++        with skip_guard_context, graph_ctx:
+             out = forward_fn()
+ 
+         self._graphs[shape_key] = graph
+--- a/entrypoint.py
++++ b/entrypoint.py
+@@ -36,11 +36,13 @@
+         capture_error_mode="global",
+         tag: str = _TAG_DEFAULT,
+         enable_cpu_backup: bool = False,
++        auto_dispatch_capture: bool = False,
+     ):
+         """Similar to `torch.cuda.graph`, but ensures memory in it to be pauseable."""
+         self._ensure_initialized()
+         with self._impl.cuda_graph(
+             cuda_graph=cuda_graph,
++            auto_dispatch_capture=auto_dispatch_capture,
+             pool=pool,
+             stream=stream,
+             capture_error_mode=capture_error_mode,
+@@ -115,12 +117,14 @@
+         capture_error_mode,
+         tag: str,
+         enable_cpu_backup: bool,
++        auto_dispatch_capture: bool = False,
+     ):
+         assert (
+             self._hook_mode == "preload"
+         ), "Only hook_mode=preload supports pauseable CUDA Graph currently"
+         with torch.npu.graph(
+-            cuda_graph, pool=pool, stream=stream, capture_error_mode=capture_error_mode
++            cuda_graph, pool=pool, stream=stream, capture_error_mode=capture_error_mode,
++            auto_dispatch_capture=auto_dispatch_capture,
+         ):
+             with self._with_region_config(tag=tag, enable_cpu_backup=enable_cpu_backup):
+                 yield
