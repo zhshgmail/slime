@@ -50,4 +50,4 @@ For that revision, the [SGLang allocator backport](https://github.com/zhshgmail/
 python -c 'import inspect; from sglang.srt.hardware_backend.npu import allocator_npu as a; print(a.__file__); print(inspect.getsource(a.NPUPagedTokenToKVPoolAllocator.__init__))'
 ```
 
-The constructor in the backport reads the switch. Confirm successful rollout and weight handoff using both optimizer steps and the weight versions in the two sample traces.
+The first backport moved the original 950DT run past page allocation. Its next failing operator was `write_req_to_token_pool_triton`, which writes the prefix and newly allocated slot IDs to each request's table. To use the existing PyTorch implementation for both stages, use the [two-file SGLang revision](https://github.com/zhshgmail/sglang/commit/ee727e3db18948ecccea44bbad75953089c0cc56). In addition to the allocator above, this revision updates `sglang/srt/mem_cache/allocation.py`. Both modules must come from this revision and the worker must inherit the switch. Confirm successful rollout and weight handoff using both optimizer steps and the weight versions in the two sample traces.
