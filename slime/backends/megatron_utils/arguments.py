@@ -148,8 +148,8 @@ def _hf_validate_args(args, hf_config):
 
 
 def _set_default_megatron_args(args):
-    # always use zero optimizer (skip distributed optimizer on single-rank NPU where DP=1)
-    args.use_distributed_optimizer = not (getattr(args, "world_size", 1) == 1 and getattr(args, "actor_num_nodes", 1) * getattr(args, "actor_num_gpus_per_node", 1) == 1)
+    # always use zero optimizer
+    args.use_distributed_optimizer = True
     # TODO: maybe change this after megatron has good fp8 support
     args.bf16 = not args.fp16
     # placeholders
