@@ -25,9 +25,15 @@ logger = logging.getLogger(__name__)
 def get_local_gpu_id():
     gpu_ids = ray.get_gpu_ids()
     if not gpu_ids:
+        npu_ids = ray.get_runtime_context().get_accelerator_ids().get("NPU", [])
         vis = os.environ.get("ASCEND_RT_VISIBLE_DEVICES") or os.environ.get("ASCEND_VISIBLE_DEVICES")
-        if vis:
-            return 0
+        if npu_ids:
+            npu_id = str(npu_ids[0]).strip()
+            if vis:
+                vis_list = [x.strip() for x in vis.split(",") if x.strip() != ""]
+                if npu_id in vis_list:
+                    return vis_list.index(npu_id)
+            return int(npu_id)
         return 0
     cvd = os.environ.get("CUDA_VISIBLE_DEVICES", None)
     if cvd is None:

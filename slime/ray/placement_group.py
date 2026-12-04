@@ -26,6 +26,9 @@ class InfoActor:
         gpu_ids = ray.get_gpu_ids()
         if gpu_ids:
             return ray.util.get_node_ip_address(), gpu_ids[0]
+        npu_ids = ray.get_runtime_context().get_accelerator_ids().get("NPU", [])
+        if npu_ids:
+            return ray.util.get_node_ip_address(), int(str(npu_ids[0]).strip())
         vis = os.environ.get("ASCEND_RT_VISIBLE_DEVICES") or os.environ.get("ASCEND_VISIBLE_DEVICES") or "0"
         return ray.util.get_node_ip_address(), int(vis.split(",")[0].strip())
 
