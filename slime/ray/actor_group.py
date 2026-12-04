@@ -89,15 +89,21 @@ class RayTrainGroup:
 
         actor_impl = MegatronTrainRayActor
 
-        TrainRayActor = ray.remote(num_gpus=1, runtime_env={"env_vars": env_vars})(actor_impl)
+        use_npu = ray.cluster_resources().get("NPU", 0) > 0 and ray.cluster_resources().get("GPU", 0) == 0
+        if use_npu:
+            env_vars.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "1")
+            if os.environ.get("LD_LIBRARY_PATH"):
+                env_vars.setdefault("LD_LIBRARY_PATH", os.environ["LD_LIBRARY_PATH"])
+        TrainRayActor = ray.remote(runtime_env={"env_vars": env_vars})(actor_impl)
 
         # Create worker actors
         self._actor_handlers = []
         master_addr, master_port = None, None
+        accel_opts = {"resources": {"NPU": num_gpus_per_actor}} if use_npu else {"num_gpus": num_gpus_per_actor}
         for rank in range(world_size):
             actor = TrainRayActor.options(
                 num_cpus=num_gpus_per_actor,
-                num_gpus=num_gpus_per_actor,
+                **accel_opts,
                 scheduling_strategy=PlacementGroupSchedulingStrategy(
                     placement_group=pg,
                     placement_group_bundle_index=reordered_bundle_indices[rank],

@@ -126,7 +126,83 @@ def _is_megatron_checkpoint(path: str | Path) -> bool:
     )
 
 
+def _load_qwen2_hf_direct(ddp_model, args, load_path: str):
+    import json
+    import torch
+    from safetensors.torch import load_file
+    from pathlib import Path as _Path
+
+    pdir = _Path(load_path)
+    idx_file = pdir / "model.safetensors.index.json"
+    if idx_file.is_file():
+        files = sorted(set(json.loads(idx_file.read_text())["weight_map"].values()))
+    else:
+        files = ["model.safetensors"]
+    hf = {}
+    for fname in files:
+        hf.update(load_file(str(pdir / fname), device="cpu"))
+
+    head_dim = args.kv_channels if getattr(args, "kv_channels", None) else args.hidden_size // args.num_attention_heads
+    n_gqa = args.num_query_groups
+    v_per_g = args.num_attention_heads // n_gqa
+
+    def _copy(dst, src):
+        with torch.no_grad():
+            dst.copy_(src.to(dtype=dst.dtype, device=dst.device))
+
+    for chunk in ddp_model:
+        for name, param in chunk.named_parameters():
+            clean = name
+            for prefix in ("module.module.", "module."):
+                if clean.startswith(prefix):
+                    clean = clean[len(prefix):]
+            if clean == "embedding.word_embeddings.weight":
+                _copy(param, hf["model.embed_tokens.weight"])
+            elif clean == "output_layer.weight":
+                _copy(param, hf.get("lm_head.weight", hf["model.embed_tokens.weight"]))
+            elif clean == "decoder.final_layernorm.weight":
+                _copy(param, hf["model.norm.weight"])
+            else:
+                m = re.match(r"decoder\.layers\.(\d+)\.(.+)", clean)
+                if not m:
+                    raise ValueError(f"Unmapped Megatron param for direct HF load: {name}")
+                i, rest = m.groups()
+                if rest in ("input_layernorm.weight", "self_attention.linear_qkv.layer_norm_weight"):
+                    _copy(param, hf[f"model.layers.{i}.input_layernorm.weight"])
+                elif rest in ("pre_mlp_layernorm.weight", "mlp.linear_fc1.layer_norm_weight"):
+                    _copy(param, hf[f"model.layers.{i}.post_attention_layernorm.weight"])
+                elif rest == "self_attention.linear_proj.weight":
+                    _copy(param, hf[f"model.layers.{i}.self_attn.o_proj.weight"])
+                elif rest == "self_attention.linear_qkv.weight":
+                    q = hf[f"model.layers.{i}.self_attn.q_proj.weight"].view(n_gqa, v_per_g, head_dim, args.hidden_size)
+                    k = hf[f"model.layers.{i}.self_attn.k_proj.weight"].view(n_gqa, 1, head_dim, args.hidden_size)
+                    v = hf[f"model.layers.{i}.self_attn.v_proj.weight"].view(n_gqa, 1, head_dim, args.hidden_size)
+                    qkv = torch.cat([q, k, v], dim=1).reshape(-1, args.hidden_size)
+                    _copy(param, qkv)
+                elif rest == "self_attention.linear_qkv.bias":
+                    qb = hf[f"model.layers.{i}.self_attn.q_proj.bias"].view(n_gqa, v_per_g * head_dim)
+                    kb = hf[f"model.layers.{i}.self_attn.k_proj.bias"].view(n_gqa, head_dim)
+                    vb = hf[f"model.layers.{i}.self_attn.v_proj.bias"].view(n_gqa, head_dim)
+                    qkvb = torch.cat([qb, kb, vb], dim=1).reshape(-1)
+                    _copy(param, qkvb)
+                elif rest == "mlp.linear_fc1.weight":
+                    gate = hf[f"model.layers.{i}.mlp.gate_proj.weight"]
+                    up = hf[f"model.layers.{i}.mlp.up_proj.weight"]
+                    _copy(param, torch.cat([gate, up], dim=0))
+                elif rest == "mlp.linear_fc2.weight":
+                    _copy(param, hf[f"model.layers.{i}.mlp.down_proj.weight"])
+                else:
+                    raise ValueError(f"Unmapped Megatron layer param for direct HF load: {name}")
+
+
 def _load_checkpoint_hf(ddp_model, optimizer, args, load_path: str):
+    if args.megatron_to_hf_mode == "raw":
+        logger.info(f"Direct HF safetensors load into Megatron raw/local model (path={load_path})")
+        _load_qwen2_hf_direct(ddp_model, args, load_path)
+        if (args.fp16 or args.bf16) and optimizer is not None:
+            assert not args.load_main_params_from_ckpt
+            optimizer.reload_model_params()
+        return 0, 0
     assert args.megatron_to_hf_mode == "bridge", "Only bridge mode is supported for loading HF checkpoint"
     from megatron.bridge import AutoBridge
 

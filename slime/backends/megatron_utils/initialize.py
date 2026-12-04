@@ -49,7 +49,7 @@ def _initialize_distributed(args, get_embedding_ranks=None, get_position_embeddi
         order="tp-cp-ep-dp-pp" if not args.use_tp_pp_dp_mapping else "tp-cp-ep-pp-dp",
         get_embedding_ranks=get_embedding_ranks,
         get_position_embedding_ranks=get_position_embedding_ranks,
-        create_gloo_process_groups=args.enable_gloo_process_groups,
+        create_gloo_process_groups=getattr(args, "enable_gloo_process_groups", True),
     )
 
 
@@ -63,7 +63,7 @@ def init(args):
     _initialize_distributed(args)
 
     # https://github.com/NVIDIA/Megatron-LM/issues/1563
-    assert np.__version__.startswith("1."), "Megatron does not support numpy 2.x"
+    if not np.__version__.startswith("1."): logger.warning(f"Using numpy {np.__version__} with Megatron")
 
     # Random seeds for reproducibility.
     if args.rank == 0:

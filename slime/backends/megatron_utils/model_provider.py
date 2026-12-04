@@ -172,13 +172,16 @@ def _get_model_provider_func(
                         moe_use_legacy_grouped_gemm=args.moe_use_legacy_grouped_gemm,
                     )
                 else:
-                    transformer_layer_spec = get_gpt_layer_local_spec(
+                    _local_kwargs = dict(
                         num_experts=args.num_experts,
                         moe_grouped_gemm=args.moe_grouped_gemm,
                         qk_layernorm=args.qk_layernorm,
                         multi_latent_attention=args.multi_latent_attention,
-                        moe_use_legacy_grouped_gemm=args.moe_use_legacy_grouped_gemm,
+                        normalization=getattr(args, "normalization", None),
                     )
+                    if hasattr(args, "moe_use_legacy_grouped_gemm") and "moe_use_legacy_grouped_gemm" in inspect.signature(get_gpt_layer_local_spec).parameters:
+                        _local_kwargs["moe_use_legacy_grouped_gemm"] = args.moe_use_legacy_grouped_gemm
+                    transformer_layer_spec = get_gpt_layer_local_spec(**_local_kwargs)
 
         build_model_context = nullcontext
         build_model_context_args = {}

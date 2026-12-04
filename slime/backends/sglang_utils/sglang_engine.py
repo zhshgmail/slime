@@ -30,7 +30,7 @@ def get_base_gpu_id(args, rank):
 
 
 def _to_local_gpu_id(physical_gpu_id: int) -> int:
-    cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
+    cvd = os.environ.get("CUDA_VISIBLE_DEVICES") or os.environ.get("ASCEND_RT_VISIBLE_DEVICES") or os.environ.get("ASCEND_VISIBLE_DEVICES")
     if not cvd:
         return physical_gpu_id  # no remapping
     # CUDA_VISIBLE_DEVICES can be like "4,5,6,7"
@@ -284,6 +284,24 @@ class SGLangEngine(RayActor):
             "update_weights_from_tensor",
             payload,
         )
+
+    def begin_weight_update(self, selector: str = "all"):
+        """Open an SGLang >=0.5.22 weight-update session (no-op on older servers returning 404)."""
+        try:
+            return self._make_request("begin_weight_update", {"selector": selector})
+        except requests.exceptions.HTTPError as e:
+            if e.response is not None and e.response.status_code == 404:
+                return None
+            raise
+
+    def end_weight_update(self):
+        """Close an SGLang >=0.5.22 weight-update session (no-op on older servers returning 404)."""
+        try:
+            return self._make_request("end_weight_update", {})
+        except requests.exceptions.HTTPError as e:
+            if e.response is not None and e.response.status_code == 404:
+                return None
+            raise
 
     def flush_cache(self):
         """Flush the cache of the server."""
@@ -588,6 +606,13 @@ def _compute_server_args(
         # available for W&B scraping (regardless of --sglang-enable-metrics).
         "enable_metrics": True,
     }
+    try:
+        import torch as _torch
+        import torch_npu as _torch_npu  # noqa: F401
+        if hasattr(_torch, "npu") and _torch.npu.is_available():
+            kwargs["device"] = "npu"
+    except ImportError:
+        pass
 
     if worker_type == "prefill":
         kwargs["disaggregation_mode"] = "prefill"
@@ -608,15 +633,22 @@ def _compute_server_args(
         kwargs["dtype"] = "float16"
     external_engine_need_check_fields = [k for k in kwargs.keys() if k not in _EXTERNAL_ENGINE_SKIP_CHECK_FIELDS]
 
-    server_arg_fields = dataclasses.fields(ServerArgs)
-    server_arg_field_names = {attr.name for attr in server_arg_fields}
+    if dataclasses.is_dataclass(ServerArgs):
+        server_arg_field_names = {attr.name for attr in dataclasses.fields(ServerArgs)}
+    elif hasattr(ServerArgs, "__struct_fields__"):
+        server_arg_field_names = set(ServerArgs.__struct_fields__)
+    elif hasattr(ServerArgs, "model_fields"):
+        server_arg_field_names = set(ServerArgs.model_fields.keys())
+    else:
+        import inspect
+        server_arg_field_names = set(inspect.signature(ServerArgs.__init__).parameters.keys()) - {"self"}
     unused_keys = set(kwargs.keys())
-    for attr in server_arg_fields:
-        if worker_type == "decode" and attr.name == "enable_hierarchical_cache":
+    for field_name in server_arg_field_names:
+        if worker_type == "decode" and field_name == "enable_hierarchical_cache":
             continue
-        if hasattr(args, f"sglang_{attr.name}") and attr.name not in kwargs:
-            kwargs[attr.name] = getattr(args, f"sglang_{attr.name}")
-        unused_keys.discard(attr.name)
+        if hasattr(args, f"sglang_{field_name}") and field_name not in kwargs:
+            kwargs[field_name] = getattr(args, f"sglang_{field_name}")
+        unused_keys.discard(field_name)
 
     # Per-server-group overrides from --sglang-config YAML.
     # Applied after base args so they take highest priority.

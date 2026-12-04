@@ -6,6 +6,11 @@ from datetime import timedelta
 
 import ray
 import torch
+try:
+    import torch_npu  # noqa: F401
+    from torch_npu.contrib import transfer_to_npu  # noqa: F401
+except ImportError:
+    pass
 import torch.distributed as dist
 
 import slime.utils.eval_config
@@ -18,11 +23,17 @@ logger = logging.getLogger(__name__)
 
 
 def get_local_gpu_id():
+    gpu_ids = ray.get_gpu_ids()
+    if not gpu_ids:
+        vis = os.environ.get("ASCEND_RT_VISIBLE_DEVICES") or os.environ.get("ASCEND_VISIBLE_DEVICES")
+        if vis:
+            return 0
+        return 0
     cvd = os.environ.get("CUDA_VISIBLE_DEVICES", None)
     if cvd is None:
-        return ray.get_gpu_ids()[0]
+        return gpu_ids[0]
     else:
-        return cvd.split(",").index(str(ray.get_gpu_ids()[0]))
+        return cvd.split(",").index(str(gpu_ids[0]))
 
 
 class TrainRayActor(RayActor):

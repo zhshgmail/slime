@@ -228,7 +228,7 @@ def setup_model_and_optimizer(
     optimizer = get_megatron_optimizer(
         config=config,
         model_chunks=model,
-        use_gloo_process_groups=args.enable_gloo_process_groups,
+        use_gloo_process_groups=getattr(args, "enable_gloo_process_groups", True),
     )
     opt_param_scheduler = get_optimizer_param_scheduler(args, optimizer)
     return model, optimizer, opt_param_scheduler
@@ -256,6 +256,18 @@ def disable_forward_pre_hook(model_chunks: Sequence[DDP], param_sync: bool = Tru
         assert isinstance(model_chunk, DDP)
         model_chunk.disable_forward_pre_hook(param_sync=param_sync)
 
+
+@torch.no_grad()
+def _local_causal_attention_mask(args, tokens: torch.Tensor):
+    """DotProductAttention (--transformer-impl local) ignores attn_mask_type and
+    requires an explicit upper-triangular boolean causal mask in bshd mode."""
+    if getattr(args, "transformer_impl", None) == "local" and getattr(args, "qkv_format", None) == "bshd":
+        seq_len = tokens.size(1)
+        return torch.triu(
+            torch.ones((1, 1, seq_len, seq_len), device=tokens.device, dtype=torch.bool),
+            diagonal=1,
+        )
+    return None
 
 @torch.no_grad()
 def forward_only(
@@ -335,7 +347,7 @@ def forward_only(
         forward_kwargs = {
             "input_ids": tokens,
             "position_ids": None,
-            "attention_mask": None,
+            "attention_mask": _local_causal_attention_mask(args, tokens),
             "labels": None,
             "packed_seq_params": packed_seq_params,
             "loss_mask": batch["full_loss_masks"],
@@ -527,7 +539,7 @@ def train_one_step(
             forward_kwargs = {
                 "input_ids": batch["tokens"],
                 "position_ids": None,
-                "attention_mask": None,
+                "attention_mask": _local_causal_attention_mask(args, batch["tokens"]),
                 "labels": None,
                 "packed_seq_params": batch["packed_seq_params"],
                 "loss_mask": batch["full_loss_masks"],

@@ -12,10 +12,22 @@ from .rollout import RolloutManager
 logger = logging.getLogger(__name__)
 
 
-@ray.remote(num_gpus=1)
+def _ray_uses_npu() -> bool:
+    if not ray.is_initialized():
+        ray.init(address="auto", ignore_reinit_error=True)
+    resources = ray.cluster_resources()
+    return resources.get("NPU", 0) > 0 and resources.get("GPU", 0) == 0
+
+
+@ray.remote
 class InfoActor:
     def get_ip_and_gpu_id(self):
-        return ray.util.get_node_ip_address(), ray.get_gpu_ids()[0]
+        import os
+        gpu_ids = ray.get_gpu_ids()
+        if gpu_ids:
+            return ray.util.get_node_ip_address(), gpu_ids[0]
+        vis = os.environ.get("ASCEND_RT_VISIBLE_DEVICES") or os.environ.get("ASCEND_VISIBLE_DEVICES") or "0"
+        return ray.util.get_node_ip_address(), int(vis.split(",")[0].strip())
 
 
 def sort_key(x):
@@ -40,17 +52,21 @@ def sort_key(x):
 
 
 def _create_placement_group(num_gpus):
-    """Create a placement group with the specified number of GPUs."""
-    bundles = [{"GPU": 1, "CPU": 1} for _ in range(num_gpus)]
+    """Create a placement group with the specified number of GPUs or NPUs."""
+    use_npu = _ray_uses_npu()
+    accel_key = "NPU" if use_npu else "GPU"
+    bundles = [{accel_key: 1, "CPU": 1} for _ in range(num_gpus)]
     pg = placement_group(bundles, strategy="PACK")
     num_bundles = len(bundles)
 
     ray.get(pg.ready())
-    # use info actor to get the GPU id
+    # use info actor to get the GPU/NPU id
     info_actors = []
+    info_opts = {"resources": {"NPU": 1}} if use_npu else {"num_gpus": 1}
     for i in range(num_bundles):
         info_actors.append(
             InfoActor.options(
+                **info_opts,
                 scheduling_strategy=PlacementGroupSchedulingStrategy(
                     placement_group=pg,
                     placement_group_bundle_index=i,

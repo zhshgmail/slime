@@ -4,11 +4,17 @@
 from argparse import Namespace
 
 import torch
+
+def _maybe_compile(fn):
+    if hasattr(torch, "npu"):
+        return fn
+    return torch.compile(dynamic=True)(fn)
+
 import torch.distributed as dist
 import torch.nn.functional as F
 
 
-@torch.compile(dynamic=True)
+@_maybe_compile
 def compute_approx_kl(
     log_probs: torch.Tensor,
     log_probs_base: torch.Tensor,
@@ -121,7 +127,7 @@ def compute_gspo_kl(
     return ppo_kl
 
 
-@torch.compile(dynamic=True)
+@_maybe_compile
 def compute_policy_loss(
     ppo_kl: torch.Tensor,
     advantages: torch.Tensor,
@@ -164,7 +170,7 @@ class _VocabParallelEntropy(torch.autograd.Function):
     @staticmethod
     def forward(ctx, vocab_parallel_logits: torch.Tensor, process_group: dist.ProcessGroup) -> torch.Tensor:
 
-        @torch.compile(dynamic=True)
+        @_maybe_compile
         def mul_reduce(a, b):
             return (a * b).sum(dim=-1, keepdim=True)
 

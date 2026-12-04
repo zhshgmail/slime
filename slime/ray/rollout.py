@@ -134,9 +134,15 @@ class ServerGroup:
                     "SLIME_ENABLE_PROFILING": "true",
                 }.items()
             }
+            use_npu = ray.cluster_resources().get("NPU", 0) > 0 and ray.cluster_resources().get("GPU", 0) == 0
+            if use_npu:
+                env_vars.setdefault("TORCH_DEVICE_BACKEND_AUTOLOAD", "1")
+                if os.environ.get("LD_LIBRARY_PATH"):
+                    env_vars.setdefault("LD_LIBRARY_PATH", os.environ["LD_LIBRARY_PATH"])
+            ro_accel_opts = {"resources": {"NPU": num_gpus}} if use_npu else {"num_gpus": num_gpus}
             rollout_engine = RolloutRayActor.options(
                 num_cpus=num_cpus,
-                num_gpus=num_gpus,
+                **ro_accel_opts,
                 scheduling_strategy=scheduling_strategy,
                 runtime_env={
                     "env_vars": env_vars,

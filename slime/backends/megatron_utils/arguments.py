@@ -3,7 +3,10 @@ import logging
 
 from megatron.training.arguments import parse_args as _megatron_parse_args
 from megatron.training.arguments import validate_args as _megatron_validate_args
-from megatron.training.tokenizer.tokenizer import _vocab_size_with_padding
+try:
+    from megatron.training.tokenizer.tokenizer import _vocab_size_with_padding
+except ImportError:
+    from megatron.core.tokenizers.utils.build_tokenizer import vocab_size_with_padding as _vocab_size_with_padding
 from transformers import AutoConfig
 
 __all__ = ["validate_args", "megatron_parse_args", "set_default_megatron_args"]
@@ -145,8 +148,8 @@ def _hf_validate_args(args, hf_config):
 
 
 def _set_default_megatron_args(args):
-    # always use zero optimizer
-    args.use_distributed_optimizer = True
+    # always use zero optimizer (skip distributed optimizer on single-rank NPU where DP=1)
+    args.use_distributed_optimizer = not (getattr(args, "world_size", 1) == 1 and getattr(args, "actor_num_nodes", 1) * getattr(args, "actor_num_gpus_per_node", 1) == 1)
     # TODO: maybe change this after megatron has good fp8 support
     args.bf16 = not args.fp16
     # placeholders
