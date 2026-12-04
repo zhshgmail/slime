@@ -92,8 +92,18 @@ def _get_model_provider_func(
             from megatron.bridge.models.gpt_provider import local_layer_spec
 
             provider.transformer_layer_spec = local_layer_spec
-            if getattr(args, "use_cpu_initialization", False):
-                provider.use_cpu_initialization = True
+            # Keep HF architecture and dtype, and use the requested training settings.
+            for field in (
+                "use_cpu_initialization", "calculate_per_token_loss", "masked_softmax_fusion",
+                "gradient_accumulation_fusion", "apply_rope_fusion", "bias_dropout_fusion",
+                "cross_entropy_loss_fusion", "attention_softmax_in_fp32", "attention_dropout", "hidden_dropout",
+            ):
+                if getattr(args, field, None) is not None:
+                    setattr(provider, field, getattr(args, field))
+            if hasattr(args, "no_persist_layer_norm"):
+                provider.persist_layer_norm = not args.no_persist_layer_norm
+            if hasattr(args, "bias_swiglu_fusion"):
+                provider.bias_activation_fusion = args.bias_swiglu_fusion
         # TODO: we should not manually set this...
         provider.tensor_model_parallel_size = args.tensor_model_parallel_size
         provider.pipeline_model_parallel_size = args.pipeline_model_parallel_size

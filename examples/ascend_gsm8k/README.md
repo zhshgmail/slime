@@ -28,3 +28,14 @@ python examples/ascend_gsm8k/compare_resume.py "$RUN_DIR/train20" "$RUN_DIR/resu
 ```
 
 The report joins responses by rollout and sample ID, checks the prompt tokens, group and label, and compares rewards and generated tokens. It compares recorded log probabilities only along the common generated prefix, where both executions saw the same token history and selected the same token. Offsets are zero-based response-token positions. The default training sampler uses temperature 1, so exact token agreement answers a different question from held-out GSM8K accuracy.
+
+### Two rollouts with Megatron Bridge
+
+Use the same single-device environment, model and Parquet files. Also make the compatible NVIDIA Megatron Bridge source (tested locally with the staged 0.3.0rc0) importable in the driver and Ray workers. Set `BRIDGE_DIR` to the directory containing `megatron/bridge` (usually `src` in a source checkout).
+
+```bash
+PYTHONPATH="$BRIDGE_DIR${PYTHONPATH:+:$PYTHONPATH}" bash examples/ascend_gsm8k/train.sh bridge2 \
+    "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON_DIR" "$RUN_DIR"
+```
+
+Start from the original BF16 HF directory. Slime constructs the local Qwen2 Bridge provider, imports the HF weights with AutoBridge, and compares the initial push with SGLang's original weights. The two training rollouts each use eight prompts, four responses per prompt and one optimizer update. Between rollouts the colocated updater sends the actor snapshot through Bridge to SGLang. This stage writes its command, log and both sample traces under `bridge2`. It skips held-out evaluation and checkpoint saving. Inspect the optimizer step logs and the sample weight versions for both rollouts to check the handoff.
