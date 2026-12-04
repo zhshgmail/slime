@@ -38,7 +38,7 @@ PYTHONPATH="$BRIDGE_DIR${PYTHONPATH:+:$PYTHONPATH}" bash examples/ascend_gsm8k/t
     "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON_DIR" "$RUN_DIR"
 ```
 
-Start from the original BF16 HF directory. Slime constructs the local Qwen2 Bridge provider, imports the HF weights with AutoBridge, and compares the initial push with SGLang's original weights. The two training rollouts each use eight prompts, four responses per prompt and one optimizer update. Between rollouts the colocated updater sends the actor snapshot through Bridge to SGLang. This stage writes its command, log and both sample traces under `bridge2`. It skips held-out evaluation and checkpoint saving. Inspect the optimizer step logs and the sample weight versions for both rollouts to check the handoff.
+Start from the original BF16 HF directory. Slime constructs the local Qwen2 Bridge provider, imports the HF weights with AutoBridge, and compares the initial push with SGLang's original weights. The two training rollouts each use eight prompts, four responses per prompt and one optimizer update. Between rollouts the colocated updater sends the actor snapshot through Bridge to SGLang. This stage writes its command, log and both sample traces under `bridge2`. It skips held-out evaluation and checkpoint saving. After training, the launcher reads the two optimizer records and both saved traces. It checks that each of the 32 distinct responses per rollout contains generated tokens from the expected engine version (1, then 2) and writes the counts, losses and gradient norms to `bridge2/handoff.json`. To repeat this check on CPU, run `python examples/ascend_gsm8k/check_bridge_handoff.py "$RUN_DIR/bridge2"`.
 
 #### SGLang warm-up on CANN 9.3
 

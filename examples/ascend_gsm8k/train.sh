@@ -92,3 +92,7 @@ cd "$slime"
 printf '%q ' python "$example/local_ray.py" "${args[@]}" > "$output/command.sh"
 printf '\n' >> "$output/command.sh"
 python "$example/local_ray.py" "${args[@]}" 2>&1 | tee "$output/train.log"
+if [[ $stage == bridge2 ]]; then
+    handoff=$(python "$example/check_bridge_handoff.py" "$output")
+    printf '%s\n' "$handoff" | tee "$output/handoff.json"
+fi
