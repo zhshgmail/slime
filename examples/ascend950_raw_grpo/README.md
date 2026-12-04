@@ -19,6 +19,20 @@ bash prepare_graph_sources.sh npu_cudagraph_backend.py entrypoint.py graph-sourc
 
 Bind `graph-sources/npu_cudagraph_backend.py` read-only at `/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/graph_runner/npu_cudagraph_backend.py` and `graph-sources/entrypoint.py` read-only at `/usr/local/python3.12.14/lib/python3.12/site-packages/torch_memory_saver/entrypoint.py` in both training containers. The preparation command checks both stock source hashes before applying the patch.
 
+The image’s stock preload hook can fail at `aclrtMallocPhysical` during the first decode capture. Build the Ascend hook from the pinned supplier fork. Run the compiler in the training image with the checked-out source on a writable mount.
+
+```bash
+git clone https://github.com/zhshgmail/sgl-kernel-npu.git
+git -C sgl-kernel-npu checkout --detach 71b08a84be0abf8dd49cde38a0a1a734ed100c18
+cd sgl-kernel-npu/contrib/torch_memory_saver/csrc
+cann=/usr/local/Ascend/ascend-toolkit/latest
+g++ -O2 -std=c++17 -fPIC -shared -DTMS_HOOK_MODE_PRELOAD=1 -DTMS_BACKEND_ASCEND=1 \
+    -I"$cann/include" api_forwarder.cpp core.cpp entrypoint.cpp \
+    -L"$cann/lib64" -lascendcl -ldl -o torch_memory_saver_hook_mode_preload.abi3.so
+```
+
+Bind the resulting library read-only at `/usr/local/python3.12.14/lib/python3.12/site-packages/torch_memory_saver_hook_mode_preload.abi3.so` alongside the two Python files. This hook queries the device allocation granularity. Inside a tracked region, positive requests that are multiples of the reported minimum granularity use pausable physical mappings. The tag selects which mappings to pause or resume. Other positive requests, including those made outside the region or without a known granularity, use the native ACL allocator. Return to the recipe directory before invoking the commands below.
+
 ```bash
 bash install.sh /path/to/wheelhouse
 .venv/bin/python verify_sglang_parser.py
