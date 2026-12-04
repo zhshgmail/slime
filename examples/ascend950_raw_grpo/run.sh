@@ -32,7 +32,7 @@ args=(runtime/slime/train.py
     --use-dynamic-batch-size --max-tokens-per-gpu 9216 --no-gradient-accumulation-fusion
     --attention-dropout 0 --hidden-dropout 0 --attention-softmax-in-fp32 --accumulate-allreduce-grads-in-fp32
     --sglang-device npu --sglang-attention-backend ascend --sglang-sampling-backend pytorch
-    --sglang-cuda-graph-bs 1 2 4 8 16 32 64 128 256 --sglang-mem-fraction-static 0.7
+    --sglang-cuda-graph-bs-decode 1 2 4 8 16 32 64 128 256 --sglang-mem-fraction-static 0.7
     --save-debug-rollout-data "$out/traces/{rollout_id}.pt")
 if [[ ${2:-} == --print ]]; then printf '%q ' "${args[@]}"; printf '\n'; exit 0; fi
 [[ ${ASCEND_RT_VISIBLE_DEVICES:-} =~ ^[0-9]+$ ]] || { echo "Expected one parent-admitted visible NPU" >&2; exit 2; }

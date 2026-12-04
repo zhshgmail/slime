@@ -53,7 +53,7 @@ def test_loop(arm):
     for opt, expected in {'--num-rollout':'20','--global-batch-size':'32','--rollout-batch-size':'8',
                           '--n-samples-per-prompt':'4','--sglang-device':'npu'}.items():
         assert argv[argv.index(opt)+1] == expected
-    offset=argv.index('--sglang-cuda-graph-bs')+1
+    offset=argv.index('--sglang-cuda-graph-bs-decode')+1
     assert list(map(int,argv[offset:offset+9]))==[1,2,4,8,16,32,64,128,256]
     assert ('--ckpt-step' in argv) == (start==10)
     print(f'{arm} original driver schedule and launcher passed')
