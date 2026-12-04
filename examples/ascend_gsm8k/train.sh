@@ -81,7 +81,7 @@ args=(
     "${MODEL_ARGS[@]}"
     --actor-num-nodes 1 --actor-num-gpus-per-node 1 --num-gpus-per-node 1
     --rollout-num-gpus-per-engine 1 --colocate --no-offload-train --no-offload-rollout
-    --transformer-impl local --qkv-format bshd --megatron-to-hf-mode "$mode"
+    --transformer-impl "${SLIME_TRANSFORMER_IMPL:-local}" --qkv-format bshd --megatron-to-hf-mode "$mode"
     --no-masked-softmax-fusion --no-bias-dropout-fusion --no-gradient-accumulation-fusion
     --no-persist-layer-norm --no-rope-fusion --attention-dropout 0 --hidden-dropout 0
     --attention-softmax-in-fp32 --accumulate-allreduce-grads-in-fp32 --calculate-per-token-loss

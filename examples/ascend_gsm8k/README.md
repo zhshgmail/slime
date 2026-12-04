@@ -87,3 +87,19 @@ python examples/ascend_gsm8k/compare_resume.py "$RUN_DIR/bridge20" "$RUN_DIR/bri
 ```
 
 The second invocation opens the checkpoint from rollout 9 in `bridge20/save` and uses the same Bridge conversion for subsequent rollouts. Both stages retain evaluation samples for rescoring. The published raw-mode scores above apply to their original runs.
+
+### Run the two Bridge updates with TransformerEngineNPU
+
+Use the same single-card environment and SGLang fixes described above. The tested TE package was Ascend/TransformerEngineNPU at `47d604491f2fb6f284fa470352b127ca20e5eaea` with the Autoport evaluation-dropout patch. Build it with the active training interpreter. The two-update run used CANN 9.3, torch 2.12.0 and torch-npu 2.12.0.post2.
+
+```bash
+git clone https://gitcode.com/Ascend/TransformerEngineNPU.git "$WORK/te"
+git -C "$WORK/te" checkout --detach 47d604491f2fb6f284fa470352b127ca20e5eaea
+git -C "$WORK/te" apply "$AUTOPORT_DIR/docs/examples/mcore-te-full-workflow/eval-attention-dropout/eval_dropout.patch"
+python -m pip install --no-deps --no-build-isolation --target "$WORK/te-site" "$WORK/te"
+export PYTHONPATH="$WORK/te-site:$BRIDGE_DIR${PYTHONPATH:+:$PYTHONPATH}"
+export SGLANG_NPU_USE_NAIVE_ALLOC_EXTEND=1 SGLANG_NPU_USE_TORCH_POSITION=1
+SLIME_TRANSFORMER_IMPL=transformer_engine bash examples/ascend_gsm8k/train.sh bridge2 "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON_DIR" "$RUN_DIR"
+```
+
+The original actor selected the Qwen2 Bridge TE layer specification. Both optimizer updates completed, and the second set of 32 responses used weight version 2. The archived run's final checker initially rejected a scalar gradient norm printed as an NPU tensor. The corrected checker was replayed on the original log and traces. This run covered single-device BF16 training and online weight transfer.

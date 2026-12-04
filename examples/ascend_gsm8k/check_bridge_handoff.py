@@ -13,12 +13,19 @@ def read_steps(text):
     text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
     steps = []
     for number, fields in re.findall(r'model\.py:\d+ - step (\d+): (\{[^\n]*\})', text):
+        # TransformerEngineNPU logs the norm as a scalar tensor. Keep the rest
+        # of the record subject to the same literal-only parser.
+        fields = re.sub(
+            r"('train/grad_norm': )tensor\(([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?), device='npu:\d+'\)",
+            r"\1\2",
+            fields,
+        )
         row = ast.literal_eval(fields)
         step = int(number)
         if row['train/step'] != step or row['train/global_batch_size'] != 32:
             raise ValueError(f'inconsistent step {step}')
         loss, grad = row['train/loss'], row['train/grad_norm']
-        if not math.isfinite(loss) or not math.isfinite(grad) or grad <= 0:
+        if not all(type(value) in (int, float) and math.isfinite(value) for value in (loss, grad)) or grad <= 0:
             raise ValueError(f'invalid training metrics at step {step}')
         steps.append(dict(step=step, loss=loss, gradient_norm=grad))
     if [row['step'] for row in steps] != [0, 1]:
