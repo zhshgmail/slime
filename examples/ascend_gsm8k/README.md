@@ -20,3 +20,11 @@ bash examples/ascend_gsm8k/train.sh resume9 "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON
 Use the Qwen2.5-0.5B-Instruct HF directory and the original GSM8K message/label Parquet files. The launcher checks both dataset hashes before starting Ray. Use the same output root for both invocations. The first command saves after rollout IDs 9 and 19 and requests a greedy evaluation on all 1,319 questions before and after training. The new process explicitly loads checkpoint 9 from the first command, including its sampler cursor, and requests rollouts 10 through 19. Each stage retains the actual command, training log, sample traces and its own checkpoints. An existing stage directory indicates a previous attempt. Choose a new root for a new trial.
 
 This example uses the independent port's Megatron local backend, native FIA, eager rollout engine, and HF initial weights. BSHD on this upstream revision requires a fixed microbatch. This example uses one sequence per microbatch and accumulates 32 responses per global update. The frozen supplier run used dynamic token batching, graph capture, a different initial checkpoint layout and a different serving memory fraction. Both stages ran on a dedicated 950DT with one physical device exposed. Ray workers inherited the container’s device visibility, including the CPU-scheduled rollout manager. On the full 1,319-question evaluation, the continuous run scored 627 before training and 655 after update 19. A new process resumed from checkpoint 9, consumed the same 320 training prompt/label positions for updates 10–19, and scored 648. The scores describe one execution of each path.
+
+Compare the two saved training traces on CPU with the original Slime environment.
+
+```bash
+python examples/ascend_gsm8k/compare_resume.py "$RUN_DIR/train20" "$RUN_DIR/resume9"
+```
+
+The report joins responses by rollout and sample ID, checks the prompt tokens, group and label, and compares rewards and generated tokens. It compares recorded log probabilities only along the common generated prefix, where both executions saw the same token history and selected the same token. Offsets are zero-based response-token positions. The default training sampler uses temperature 1, so exact token agreement answers a different question from held-out GSM8K accuracy.
