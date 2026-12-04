@@ -30,6 +30,10 @@ def get_base_gpu_id(args, rank):
 
 
 def _to_local_gpu_id(physical_gpu_id: int) -> int:
+    from slime.ray.accelerator import ascend_local_id, on_ascend
+
+    if on_ascend():
+        return ascend_local_id(physical_gpu_id)
     cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
     if not cvd:
         return physical_gpu_id  # no remapping

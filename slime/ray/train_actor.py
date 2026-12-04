@@ -9,6 +9,7 @@ import torch
 import torch.distributed as dist
 
 import slime.utils.eval_config
+from slime.ray.accelerator import ascend_local_id, assigned_id, on_ascend
 from slime.ray.ray_actor import RayActor
 from slime.utils.distributed_utils import init_gloo_group
 from slime.utils.logging_utils import configure_logger
@@ -18,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 
 def get_local_gpu_id():
+    if on_ascend():
+        return ascend_local_id(assigned_id())
     cvd = os.environ.get("CUDA_VISIBLE_DEVICES", None)
     if cvd is None:
         return ray.get_gpu_ids()[0]
@@ -56,7 +59,10 @@ class TrainRayActor(RayActor):
         torch.serialization.add_safe_globals([slime.utils.eval_config.EvalDatasetConfig])
 
         local_rank = int(os.environ.get("LOCAL_RANK", 0))
-        torch.cuda.set_device(f"cuda:{local_rank}")
+        if on_ascend():
+            torch.npu.set_device(local_rank)
+        else:
+            torch.cuda.set_device(f"cuda:{local_rank}")
 
         backend = args.distributed_backend
 
@@ -68,6 +74,9 @@ class TrainRayActor(RayActor):
 
         args.rank = dist.get_rank()
         args.world_size = dist.get_world_size()
+
+        if on_ascend():
+            return
 
         try:
             if torch.version.hip is not None:

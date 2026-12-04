@@ -1,6 +1,8 @@
 import gc
 import logging
 
+from slime.ray.accelerator import on_ascend
+
 import psutil
 import torch
 import torch.distributed as dist
@@ -12,13 +14,14 @@ def clear_memory(clear_host_memory: bool = False):
     torch.cuda.synchronize()
     gc.collect()
     torch.cuda.empty_cache()
-    if clear_host_memory:
+    if clear_host_memory and not on_ascend():
         torch._C._host_emptyCache()
 
 
 def available_memory():
-    device = torch.cuda.current_device()
-    free, total = torch.cuda.mem_get_info(device)
+    accelerator = torch.npu if on_ascend() else torch.cuda
+    device = accelerator.current_device()
+    free, total = accelerator.mem_get_info(device)
     vm = psutil.virtual_memory()
     return {
         "gpu": str(device),

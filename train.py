@@ -103,5 +103,13 @@ def train(args):
 
 
 if __name__ == "__main__":
+    from slime.ray.accelerator import on_ascend
+
+    if on_ascend():
+        import os
+        import megatron_adaptor
+
+        ray.init(address="local", num_gpus=0, resources={"NPU": 1},
+                 include_dashboard=False, _temp_dir=os.environ["SLIME_RAY_TMPDIR"])
     args = parse_args()
     train(args)

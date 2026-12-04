@@ -2,6 +2,11 @@ import logging
 
 import torch
 
+from slime.ray.accelerator import on_ascend
+
+if on_ascend():
+    import megatron_adaptor  # install supplier Megatron and torch_npu adapters before model imports
+
 try:
     import deep_ep
     from torch_memory_saver import torch_memory_saver

@@ -4,6 +4,7 @@ import ray
 from ray.util.placement_group import PlacementGroup
 from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
 
+from slime.ray.accelerator import actor_resources, on_ascend
 from slime.ray.utils import NOSET_VISIBLE_DEVICES_ENV_VARS_LIST
 
 
@@ -62,10 +63,13 @@ class RayTrainGroup:
         if self.args.offload_train and self.args.train_backend == "megatron":
             import torch_memory_saver
 
-            for path in [
+            preload_libraries = [
                 "torch_memory_saver_hook_mode_preload_cu12.abi3.so",
                 "torch_memory_saver_hook_mode_preload.abi3.so",
-            ]:
+            ]
+            if on_ascend():
+                preload_libraries = [os.environ.get("SLIME_NPU_TMS_LIBRARY", "torch_memory_saver_hook_mode_preload.abi3.so")]
+            for path in preload_libraries:
                 dynlib_path = os.path.join(
                     os.path.dirname(os.path.dirname(torch_memory_saver.__file__)),
                     path,
@@ -89,7 +93,7 @@ class RayTrainGroup:
 
         actor_impl = MegatronTrainRayActor
 
-        TrainRayActor = ray.remote(num_gpus=1, runtime_env={"env_vars": env_vars})(actor_impl)
+        TrainRayActor = ray.remote(runtime_env={"env_vars": env_vars})(actor_impl)
 
         # Create worker actors
         self._actor_handlers = []
@@ -97,7 +101,7 @@ class RayTrainGroup:
         for rank in range(world_size):
             actor = TrainRayActor.options(
                 num_cpus=num_gpus_per_actor,
-                num_gpus=num_gpus_per_actor,
+                **actor_resources(num_gpus_per_actor),
                 scheduling_strategy=PlacementGroupSchedulingStrategy(
                     placement_group=pg,
                     placement_group_bundle_index=reordered_bundle_indices[rank],

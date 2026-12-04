@@ -587,6 +587,9 @@ def train_one_step(
         # batching is on so the scheduler's samples-seen counter tracks reality.
         assert update_successful
         opt_param_scheduler.step(increment=step_global_batch_size)
+        if os.environ.get("SLIME_ASCEND_950") == "1":
+            logger.info("GRPO optimizer committed rollout=%d step=%d samples=%d scheduler=%d",
+                        rollout_id, step_id, step_global_batch_size, opt_param_scheduler.num_steps)
 
     # release grad
     for model_chunk in model:
