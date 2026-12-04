@@ -2,6 +2,16 @@
 
 Run both commands in a dedicated single-device environment. Install this Slime fork and make the public single-card Megatron port available at commit `5958e4276976b5a53dffe051c2cdb64938b6b74f`. The previously measured 16-update run used Python 3.12.14, torch 2.12.0, torch-npu 2.12.0.post2, Ray 2.58.1 and SGLang-Ascend 0.5.22.dev792 with CANN 9.3. Source the CANN environment before launching. Each command starts and shuts down its own local Ray cluster.
 
+For the public CANN 9.3 SGLang-Ascend image, create a venv with access to its installed PyTorch, torch-npu and SGLang packages. The original Slime training entry imports W&B at startup even when tracking is disabled. These are the overlay versions read back on the 950DT host.
+
+```bash
+python3 -m venv --system-site-packages "$WORK/venv"
+source "$WORK/venv/bin/activate"
+python -m pip install 'ray[default]==2.58.1' 'omegaconf==2.4.0' 'accelerate==1.16.0' \
+    'blobfile==3.0.0' 'tensorboard==2.22.0' 'wandb==0.31.3'
+```
+
+
 ```bash
 bash examples/ascend_gsm8k/train.sh train20 "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON_DIR" "$RUN_DIR"
 bash examples/ascend_gsm8k/train.sh resume9 "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON_DIR" "$RUN_DIR"
