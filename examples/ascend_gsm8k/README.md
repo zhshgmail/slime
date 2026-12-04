@@ -72,3 +72,18 @@ python -c 'import inspect; from sglang.srt.hardware_backend.npu import allocator
 The first backport moved the original 950DT run past page allocation. Its next failing operator was `write_req_to_token_pool_triton`, which writes the prefix and newly allocated slot IDs to each request's table. To use the existing PyTorch implementation for both stages, use the [two-file SGLang revision](https://github.com/zhshgmail/sglang/commit/ee727e3db18948ecccea44bbad75953089c0cc56). In addition to the allocator above, this revision updates `sglang/srt/mem_cache/allocation.py`. Both modules must come from this revision and the worker must inherit the switch. Confirm successful rollout and weight handoff using both optimizer steps and the weight versions in the two sample traces.
 
 With the eager allocator and request-table writer active, the 950DT scheduler subsequently reported `compute_position_kernel` during prefill. For this image, the [position backport](https://github.com/zhshgmail/sglang/commit/41ede949388d9b1eb7ec85f8ddfc0adb5b570a90) includes both earlier fixes. Apply the three SGLang files from that commit, including `python/sglang/srt/model_executor/forward_batch_info.py`. Export `SGLANG_NPU_USE_TORCH_POSITION=1` alongside `SGLANG_NPU_USE_NAIVE_ALLOC_EXTEND=1` before starting the Ray workers. The new switch computes prefill positions and request offsets with PyTorch while preserving the selected attention backend. An unmodified image ignores it. Verify the worker's imported files and use the two optimizer records and rollout traces above to judge training.
+
+
+### Full GSM8K evaluation and checkpoint resume with Bridge
+
+After configuring the three SGLang modules and two environment flags above, run the same 20-update GRPO and full-test-set evaluation with Bridge actor loading and weight export:
+
+```bash
+export PYTHONPATH="$BRIDGE_DIR${PYTHONPATH:+:$PYTHONPATH}"
+export SGLANG_NPU_USE_NAIVE_ALLOC_EXTEND=1 SGLANG_NPU_USE_TORCH_POSITION=1
+bash examples/ascend_gsm8k/train.sh bridge20 "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON_DIR" "$RUN_DIR"
+bash examples/ascend_gsm8k/train.sh bridge-resume9 "$MODEL_DIR" "$GSM8K_DIR" "$MEGATRON_DIR" "$RUN_DIR"
+python examples/ascend_gsm8k/compare_resume.py "$RUN_DIR/bridge20" "$RUN_DIR/bridge-resume9"
+```
+
+The second invocation opens the checkpoint from rollout 9 in `bridge20/save` and uses the same Bridge conversion for subsequent rollouts. Both stages retain evaluation samples for rescoring. The published raw-mode scores above apply to their original runs.

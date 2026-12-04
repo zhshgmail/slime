@@ -2,11 +2,15 @@
 # Run this inside a dedicated, single-device Ascend environment.
 set -euo pipefail
 
-if [[ $# != 5 || ( $1 != train20 && $1 != resume9 && $1 != bridge2 ) ]]; then
-    echo "Usage: $0 {train20|resume9|bridge2} MODEL_DIR GSM8K_DIR MEGATRON_DIR RUN_DIR" >&2
+if [[ $# != 5 ]]; then
+    echo "Usage: $0 {train20|resume9|bridge2|bridge20|bridge-resume9} MODEL_DIR GSM8K_DIR MEGATRON_DIR RUN_DIR" >&2
     exit 2
 fi
 stage=$1
+case "$stage" in
+    train20|resume9|bridge2|bridge20|bridge-resume9) ;;
+    *) echo "Unknown stage: $stage" >&2; exit 2 ;;
+esac
 model=$(realpath -e -- "$2")
 data=$(realpath -e -- "$3")
 megatron=$(realpath -e -- "$4")
@@ -34,20 +38,28 @@ rollouts=20
 eval_args=(--eval-interval 20 --eval-prompt-data gsm8k "$data/test.parquet"
            --n-samples-per-eval-prompt 1 --eval-max-response-len 1024 --eval-top-k 1)
 save_args=(--save "$run/$stage/save" --save-interval 10)
-if [[ $stage == bridge2 ]]; then
+if [[ $stage == bridge* ]]; then
+    mode=bridge
+fi
+if [[ $stage == bridge2 || $stage == bridge20 ]]; then
     if [[ -f "$model/latest_checkpointed_iteration.txt" || ${model##*/} =~ ^iter_[0-9]{7}$ ]]; then
-        echo "bridge2 requires a Hugging Face starting directory for Bridge weight import." >&2
+        echo "$stage requires a Hugging Face starting directory for Bridge weight import." >&2
         exit 2
     fi
-    mode=bridge
+fi
+if [[ $stage == bridge2 ]]; then
     rollouts=2
     eval_args=()
     save_args=()
 fi
 extra=()
 load=$model
-if [[ $stage == resume9 ]]; then
-    load="$run/train20/save"
+if [[ $stage == resume9 || $stage == bridge-resume9 ]]; then
+    training_stage=train20
+    if [[ $stage == bridge-resume9 ]]; then
+        training_stage=bridge20
+    fi
+    load="$run/$training_stage/save"
     test -s "$load/latest_checkpointed_iteration.txt"
     test -d "$load/iter_0000009"
     test -s "$load/rollout/global_dataset_state_dict_9.pt"
