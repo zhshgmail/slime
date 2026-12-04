@@ -13,8 +13,9 @@ In the CANN 9.3 SGLang-Ascend image, expose one available 950DT, the Qwen2.5-0.5
 
 ```bash
 bash install.sh /path/to/wheelhouse
+.venv/bin/python verify_sglang_parser.py
 bash run.sh continuous
 bash run.sh resume
 ```
 
-The second command starts 20 GRPO updates. The last command launches a new process and loads checkpoint 9 written by the continuous run. Ray uses a short private socket directory under /tmp. Set SLIME_RAY_TMPDIR to a short writable mount path to choose where Ray writes its session files. Each arm stores its own log, input hashes, traces and evaluation. The reference for throughput is an independently attributable implementation at the same workload and on the same hardware.
+The parser check constructs the SGLang serving arguments for both training arms and checks the nine decode batch sizes before device execution. The continuous command starts 20 GRPO updates. The last command launches a new process and loads checkpoint 9 written by the continuous run. Ray uses a short private socket directory under /tmp. Set SLIME_RAY_TMPDIR to a short writable mount path to choose where Ray writes its session files. Each arm stores its own log, input hashes, traces and evaluation. The reference for throughput is an independently attributable implementation at the same workload and on the same hardware.

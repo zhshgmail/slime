@@ -58,6 +58,38 @@
  
      # release grad
      for model_chunk in model:
+--- a/slime/backends/sglang_utils/arguments.py
++++ b/slime/backends/sglang_utils/arguments.py
+@@ -137,9 +137,12 @@
+ 
+ 
+ def validate_args(args):
+-    args.sglang_dp_size = args.sglang_data_parallel_size
+-    args.sglang_pp_size = args.sglang_pipeline_parallel_size
+-    args.sglang_ep_size = args.sglang_expert_parallel_size
++    # Older ServerArgs registers the long spelling first. Newer versions use
++    # the short field name as argparse's destination for both spellings.
++    for short, long in (("dp", "data"), ("pp", "pipeline"), ("ep", "expert")):
++        field = f"sglang_{short}_size"
++        if not hasattr(args, field):
++            setattr(args, field, getattr(args, f"sglang_{long}_parallel_size"))
+ 
+     # Compute effective TP size considering PP size
+     if args.sglang_pp_size > 1:
+@@ -186,11 +189,9 @@
+     # Compute default sglang_tensor_parallel_size from CLI args
+     temp_parser = argparse.ArgumentParser(add_help=False)
+     temp_parser.add_argument("--rollout-num-gpus-per-engine", type=int, default=1)
+-    temp_parser.add_argument("--sglang-pp-size", type=int, default=1)
+-    temp_parser.add_argument("--sglang-pipeline-parallel-size", type=int, default=1)
++    temp_parser.add_argument("--sglang-pp-size", "--sglang-pipeline-parallel-size", type=int, default=1)
+     temp_args, _ = temp_parser.parse_known_args()
+-    pp_size = temp_args.sglang_pp_size if temp_args.sglang_pp_size != 1 else temp_args.sglang_pipeline_parallel_size
+-    sglang_tp_size = temp_args.rollout_num_gpus_per_engine // pp_size
++    sglang_tp_size = temp_args.rollout_num_gpus_per_engine // temp_args.sglang_pp_size
+     parser.set_defaults(sglang_tensor_parallel_size=sglang_tp_size)
+ 
+     args, _ = parser.parse_known_args()
 --- a/slime/backends/sglang_utils/sglang_engine.py
 +++ b/slime/backends/sglang_utils/sglang_engine.py
 @@ -30,6 +30,10 @@
@@ -71,24 +103,31 @@
      cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
      if not cvd:
          return physical_gpu_id  # no remapping
-@@ -192,7 +196,15 @@
+@@ -192,7 +196,22 @@
  
      def _init_normal(self, server_args_dict):
          logger.info(f"Launch HttpServerEngineAdapter at: {self.server_host}:{self.server_port}")
 -        self.process = launch_server_process(ServerArgs(**server_args_dict))
 +        resolved = ServerArgs(**server_args_dict)
 +        if os.environ.get("SLIME_ASCEND_950") == "1":
++            graph_bs_field = "cuda_graph_bs_decode" if hasattr(resolved, "cuda_graph_bs_decode") else "cuda_graph_bs"
 +            expected = {"device": "npu", "enable_memory_saver": True, "disable_cuda_graph": False,
-+                        "cuda_graph_bs": [1, 2, 4, 8, 16, 32, 64, 128, 256]}
++                        graph_bs_field: [1, 2, 4, 8, 16, 32, 64, 128, 256]}
 +            actual = {key: getattr(resolved, key, None) for key in expected}
-+            logger.info("Ascend SGLang resolved serving settings %s", actual)
++            if graph_bs_field == "cuda_graph_bs_decode":
++                actual["disable_cuda_graph"] = (
++                    getattr(resolved, "disable_cuda_graph", False)
++                    or getattr(resolved, "disable_decode_cuda_graph", False)
++                    or getattr(resolved, "cuda_graph_backend_decode", None) == "disabled"
++                )
++            logger.info("Ascend SGLang configured serving settings %s", actual)
 +            if actual != expected:
 +                raise ValueError(f"SGLang configuration differs from the fixed graph/offload workload: {actual}")
 +        self.process = launch_server_process(resolved)
  
          if self.worker_type == "encoder":
              return
-@@ -364,16 +376,22 @@
+@@ -364,16 +383,22 @@
  
      def release_memory_occupation(self):
          self.flush_cache()
@@ -113,6 +152,31 @@
  
      def check_weights(self, action: str):
          return self._make_request("weights_checker", {"action": action})
+@@ -608,15 +633,17 @@
+         kwargs["dtype"] = "float16"
+     external_engine_need_check_fields = [k for k in kwargs.keys() if k not in _EXTERNAL_ENGINE_SKIP_CHECK_FIELDS]
+ 
+-    server_arg_fields = dataclasses.fields(ServerArgs)
+-    server_arg_field_names = {attr.name for attr in server_arg_fields}
++    if dataclasses.is_dataclass(ServerArgs):
++        server_arg_field_names = tuple(field.name for field in dataclasses.fields(ServerArgs))
++    else:
++        server_arg_field_names = ServerArgs.__struct_fields__  # msgspec.Struct
+     unused_keys = set(kwargs.keys())
+-    for attr in server_arg_fields:
+-        if worker_type == "decode" and attr.name == "enable_hierarchical_cache":
++    for name in server_arg_field_names:
++        if worker_type == "decode" and name == "enable_hierarchical_cache":
+             continue
+-        if hasattr(args, f"sglang_{attr.name}") and attr.name not in kwargs:
+-            kwargs[attr.name] = getattr(args, f"sglang_{attr.name}")
+-        unused_keys.discard(attr.name)
++        if hasattr(args, f"sglang_{name}") and name not in kwargs:
++            kwargs[name] = getattr(args, f"sglang_{name}")
++        unused_keys.discard(name)
+ 
+     # Per-server-group overrides from --sglang-config YAML.
+     # Applied after base args so they take highest priority.
 --- /dev/null
 +++ b/slime/ray/accelerator.py
 @@ -0,0 +1,33 @@
